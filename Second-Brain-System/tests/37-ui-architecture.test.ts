@@ -113,7 +113,16 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   for (const n of ['passkeysCard', 'twoFactorCard', 'data-form="ai-key"']) assert.ok(!vault.includes(n), `الخزنة بلا ${n}`);
   assert.match(bridgeJs, /if \(h\.agentsRoot\) h\.agentsRoot\.replaceChildren\(\.\.\.agentsCard\)/, 'سجل وكلاء الجسر يُرسم في الإعدادات');
   assert.match(bridgeJs, /\]\.filter\(Boolean\)\)/, 'ولا «null» في اللوحة');
-  passedChecks.push('اختبار الشريط الجانبي (خرج «الربط» وقسمه، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
+  // 4.3.1: «المزامنة» خرجت من الشريط، وصفحتها تبقى للتفاصيل، وحالتها في زر الشريط العلوي
+  assert.ok(!nav.includes('data-view="sync"'), '«المزامنة» خرجت من الشريط الجانبي');
+  assert.ok(html.includes('data-panel="sync"'), 'وصفحة تفاصيلها باقية (تُفتح من النافذة ومن «بانتظار قرارك»)');
+  const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+  assert.match(topbar, /<div class="sync-pop-wrap" data-commander-only>/, 'زر المزامنة في الشريط العلوي، للقائد');
+  assert.match(topbar, /id="syncBtn" data-action="sync-popover" aria-haspopup="dialog" aria-expanded="false"/);
+  assert.match(topbar, /id="syncPopover" role="dialog"[^>]*hidden/, 'والنافذة مخفية حتى يُضغط');
+  const command = html.slice(html.indexOf('data-panel="command"'), html.indexOf('data-panel="projects"'));
+  assert.match(command, /data-commander-only data-shown-when="0" id="decisionsCard" hidden/, '«بانتظار قرارك» في القيادة، للقائد، بشرط ظهور «0» (ISS-033)');
+  passedChecks.push('اختبار الشريط الجانبي والقيادة (خرج «الربط» وقسمه و«المزامنة» مع بقاء صفحة تفاصيلها، وزر المزامنة ونافذته في الشريط العلوي، و«بانتظار قرارك» في القيادة، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
 
   // ===================== 3. منطق الواجهة =====================
   assert.match(appJs, /function settingsFields\(\) \{\n {4}return \$\$\('\[data-form="settings"\] input, \[data-form="settings"\] select'\);/, 'الحقول من كل نماذج الإعدادات');
@@ -122,7 +131,14 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   assert.match(appJs, /function lockSettings\(\) \{\n {4}\$\('#devPanel'\)\.hidden = true;\n {4}\$\('#settingsBody'\)\.hidden = true;/, 'وكذلك الخروج من الإعدادات');
   assert.match(appJs, /'settings-gate': \(b\) => showSettingsGate\(b\.dataset\.gate\)/);
   assert.match(appJs, /const SETTINGS_GATES = \['general', 'ai', 'security', 'backup', 'connect', 'family', 'advanced'\];/, 'الأبواب نفسها في app.js');
-  passedChecks.push('اختبار منطق الأبواب (الحقول والحفظ من كل الأبواب، وكلمة المرور تخفيها كلها، والتنقل بين الأبواب بالأسماء نفسها) بنجاح.');
+  // 4.3.1: حالات زر المزامنة، والأجهزة «تعمل الآن»، وكل أنواع ما ينتظر القرار
+  for (const label of ['⏸️ المزامنة مطفأة', '⚠️ المزامنة غير جاهزة', '⚠️ المزامنة تنتظر قرارك', '⚠️ خطأ في المزامنة', '✅ متزامن']) assert.ok(appJs.includes(label), `حالة الزر «${label}»`);
+  assert.match(appJs, /function isRecent\(iso\) \{\n {4}return Boolean\(iso\) && Date\.now\(\) - Date\.parse\(iso\) < 5 \* 60 \* 1000;/, '«يعمل الآن» = ظهر خلال 5 دقائق');
+  for (const api of ["api('/api/bridge/state')", "api('/api/knowledge/status')"]) assert.ok(appJs.includes(api), `«بانتظار قرارك» يقرأ ${api}`);
+  assert.match(appJs, /s\.ready && s\.conflicts\) items\.push/, 'وتعارضات المزامنة');
+  assert.match(appJs, /\$\$\('\[data-action="sync-now"\]'\)\.forEach/, 'كل أزرار «زامن الآن» لا الأول وحده');
+  assert.ok(!appJs.includes("$('#decisionsCard').hidden ="), 'البطاقة لا تُضبط بـ hidden مباشرة (ISS-033)');
+  passedChecks.push('اختبار منطق الواجهة (الحقول والحفظ من كل الأبواب، وكلمة المرور تخفيها كلها، والتنقل بالأسماء نفسها، وحالات زر المزامنة الخمس، و«يعمل الآن»، ومصادر «بانتظار قرارك») بنجاح.');
 
   // ===================== 4. الحفظ عبر HTTP بكل الأبواب =====================
   resetSessionStateForTests();

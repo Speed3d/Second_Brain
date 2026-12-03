@@ -35,6 +35,12 @@
       <span class="chip"><span class="chip-label">الذاكرة</span> <strong id="chipMemory">—</strong></span>
     </div>
 
+    <!-- 4.3.1 (docs/18 القسم 3.3): زر المزامنة بحالته، ونافذة مختصرة: هل كل شيء متزامن، وأي الأجهزة تعمل -->
+    <div class="sync-pop-wrap" data-commander-only>
+      <button type="button" class="sync-btn" id="syncBtn" data-action="sync-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="syncPopover">⏸️ المزامنة</button>
+      <div class="sync-popover" id="syncPopover" role="dialog" aria-label="حالة المزامنة" hidden></div>
+    </div>
+
     <div class="mode-switch" role="tablist" aria-label="الوضع">
       <button type="button" class="mode-btn is-active" role="tab" aria-selected="true" data-action="mode" data-mode="commander">⚡ غرفة القيادة</button>
       <button type="button" class="mode-btn mode-btn-family" role="tab" aria-selected="false" data-action="mode" data-mode="family">❤️ وضع العائلة</button>
@@ -51,7 +57,6 @@
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🕸️</span><span>المعرفة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>الطوارئ</span></button>
-      <button type="button" class="nav-btn" data-action="view" data-view="sync"><span aria-hidden="true">🔄</span><span>المزامنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="settings"><span aria-hidden="true">⚙️</span><span>الإعدادات</span></button>
       <div class="sidebar-foot">
         <button type="button" class="icon-btn" id="soundToggle" data-action="toggle-sound" aria-pressed="false" title="المؤثرات الصوتية">🔇</button>
@@ -75,6 +80,11 @@
       <!-- القيادة: النواة + المحادثة -->
       <section class="view is-active" data-panel="command" aria-labelledby="h-command">
         <h1 id="h-command" class="sr-only">القيادة</h1>
+        <!-- 4.3.1 (docs/18 القاعدة 3): كل ما ينتظر قرار القائد في مكان واحد، بعدد كل نوع ورابط إليه -->
+        <div class="card decisions-card" data-commander-only data-shown-when="0" id="decisionsCard" hidden>
+          <div class="card-head"><h2>⏳ بانتظار قرارك</h2></div>
+          <div class="decisions-list" id="decisionsList"></div>
+        </div>
         <div class="command-grid">
           <div class="core-card">
             <div class="core-stage">

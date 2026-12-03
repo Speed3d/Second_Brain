@@ -189,6 +189,7 @@
     if (view === 'vault' && state.vault.unlocked) loadSecrets();
     if (view === 'emergency') loadBackups();
     if (view === 'settings') requireSettingsAuth();
+    if (view === 'command') loadDecisions();
     if (view === 'sync') loadSync();
     if (view === 'memory') loadKnowledge();
     if (view === 'knowledge') loadKnowledgeView();
@@ -205,6 +206,8 @@
     }
     state.sync = s;
     renderSyncAlertBanner();
+    renderSyncButton();
+    loadDecisions();
     if (!$('#syncFacts')) return;
     const badge = $('#syncModeBadge');
     if (!s.enabled) {
@@ -235,7 +238,7 @@
     const problem = $('#syncProblem');
     problem.hidden = !s.problemAr;
     problem.textContent = s.problemAr || '';
-    $('[data-action="sync-now"]').hidden = !s.ready;
+    $$('[data-action="sync-now"]').forEach((b) => (b.hidden = !s.ready));
 
     const devices = (s.devices || []).filter((d) => d.deviceId !== 'second-brain-2-multi-writer');
     showWhen($('#syncDevicesCard'), devices.length > 0);
@@ -375,6 +378,143 @@
         })
       )
     );
+  }
+
+  // ===================== 4.3.1: زر المزامنة في الشريط العلوي ونافذته (docs/18 القسم 3.3) =====================
+  /** هل الجهاز «يعمل الآن»؟ ظهر خلال آخر 5 دقائق (المزامنة كل دقيقتين) */
+  function isRecent(iso) {
+    return Boolean(iso) && Date.now() - Date.parse(iso) < 5 * 60 * 1000;
+  }
+
+  /** حالة المزامنة بكلمة واحدة: off أو notready أو decide أو error أو ok */
+  function syncHealth(s) {
+    if (!s || !s.enabled) return { key: 'off', label: '⏸️ المزامنة مطفأة', cls: '' };
+    if (!s.ready) return { key: 'notready', label: '⚠️ المزامنة غير جاهزة', cls: 'warn' };
+    const decide = (s.conflicts || 0) + ((s.heldOutgoing || 0) > 0 || s.heldIncoming ? 1 : 0);
+    if (decide) return { key: 'decide', label: '⚠️ المزامنة تنتظر قرارك', cls: 'warn' };
+    if (s.lastError) return { key: 'error', label: '⚠️ خطأ في المزامنة', cls: 'warn' };
+    return { key: 'ok', label: '✅ متزامن', cls: 'ok' };
+  }
+
+  function renderSyncButton() {
+    const btn = $('#syncBtn');
+    if (!btn) return;
+    const h = syncHealth(state.sync);
+    btn.textContent = btn.dataset.syncing === '1' ? '🔄 يزامن الآن…' : h.label;
+    btn.className = 'sync-btn' + (h.cls ? ' is-' + h.cls : '');
+    btn.title = state.sync && state.sync.lastMergeAt ? 'آخر دمج: ' + formatDateAr(state.sync.lastMergeAt) : '';
+    if (!$('#syncPopover').hidden) renderSyncPopover();
+  }
+
+  function renderSyncPopover() {
+    const s = state.sync;
+    const pop = $('#syncPopover');
+    const h = syncHealth(s);
+    const fmt = (iso) => (iso ? formatDateAr(iso) : '—');
+    const parts = [el('div', { className: 'sync-pop-head', children: [el('strong', { text: h.label }), button('✕', 'btn-ghost btn-sm', () => toggleSyncPopover(false), { 'aria-label': 'إغلاق' })] })];
+    if (s && s.problemAr) parts.push(el('p', { className: 'small warn-text', text: s.problemAr }));
+    if (s && s.enabled) {
+      parts.push(
+        el('dl', {
+          className: 'kv small',
+          children: [
+            el('dt', { text: 'آخر نشر من هذا الجهاز' }),
+            el('dd', { text: fmt(s.lastPublishAt) }),
+            el('dt', { text: 'آخر دمج من الأجهزة الأخرى' }),
+            el('dd', { text: fmt(s.lastMergeAt) }),
+          ],
+        })
+      );
+      const devices = (s.devices || []).filter((d) => d.deviceId !== 'second-brain-2-multi-writer');
+      if (devices.length) {
+        parts.push(el('h3', { className: 'small', text: '💻 الأجهزة' }));
+        parts.push(
+          el('ul', {
+            className: 'plain-list small sync-devices',
+            children: devices.map((d) =>
+              el('li', {
+                children: [
+                  el('span', { text: (isRecent(d.lastSeenAt) ? '🟢 ' : '⚪ ') + (d.isThisDevice ? '📍 ' : '') + d.deviceName }),
+                  el('span', { className: 'muted', text: ' — ' + (isRecent(d.lastSeenAt) ? 'يعمل الآن' : 'آخر ظهور ' + fmt(d.lastSeenAt)) + (d.appVersion ? ' · ' + d.appVersion : '') }),
+                ],
+              })
+            ),
+          })
+        );
+      }
+      if (h.key === 'decide') parts.push(button('⚠️ اعرض ما ينتظر قرارك', 'btn-primary btn-sm', () => (toggleSyncPopover(false), setView('sync'))));
+    } else {
+      parts.push(el('p', { className: 'small muted', text: 'كل جهاز يعمل وحده الآن. فعّل المزامنة لتنتقل التغييرات مشفّرة بين أجهزتك عبر Google Drive.' }));
+    }
+    const actionsRow = el('div', { className: 'card-actions' });
+    if (s && s.ready) {
+      const now = button('🔄 زامن الآن', 'btn-ghost btn-sm', async (e) => {
+        const b = $('#syncBtn');
+        b.dataset.syncing = '1';
+        renderSyncButton();
+        try {
+          await syncAction(e.currentTarget, '/api/sync/now');
+        } finally {
+          delete b.dataset.syncing;
+          renderSyncButton();
+        }
+      });
+      actionsRow.appendChild(now);
+    }
+    actionsRow.appendChild(button('📋 التفاصيل', 'btn-ghost btn-sm', () => (toggleSyncPopover(false), setView('sync'))));
+    actionsRow.appendChild(button('⚙️ إعداد المزامنة', 'btn-ghost btn-sm', () => (toggleSyncPopover(false), openSettingsGate('backup'))));
+    parts.push(actionsRow);
+    pop.replaceChildren(...parts);
+  }
+
+  function toggleSyncPopover(open) {
+    const pop = $('#syncPopover');
+    const show = open === undefined ? pop.hidden : open;
+    pop.hidden = !show;
+    $('#syncBtn').setAttribute('aria-expanded', String(show));
+    if (show) {
+      renderSyncPopover();
+      loadSync();
+    }
+  }
+
+  // ===================== 4.3.1: «⏳ بانتظار قرارك» (docs/18 القاعدة 3) =====================
+  let decisionsBusy = false;
+
+  /** كل ما ينتظر قرار القائد بعدده ورابط إليه: موافقات الجسر، ومراجعة المعرفة، وتعارضات المزامنة وحذفها المعلّق */
+  async function loadDecisions() {
+    const card = $('#decisionsCard');
+    if (!card || decisionsBusy) return;
+    if (!isCommander()) {
+      showWhen(card, false);
+      return;
+    }
+    decisionsBusy = true;
+    const items = [];
+    try {
+      const [bridgeState, knowledge] = await Promise.all([api('/api/bridge/state').catch(() => null), api('/api/knowledge/status').catch(() => null)]);
+      if (bridgeState) setBridgeBadge(bridgeState.pendingCount);
+      if (bridgeState && bridgeState.pendingCount) items.push({ icon: '🌉', text: 'جولات في الجسر تنتظر موافقتك', count: bridgeState.pendingCount, go: () => setView('bridge') });
+      if (knowledge && knowledge.pendingReview) items.push({ icon: '🧾', text: 'اقتراحات في قائمة مراجعة المعرفة', count: knowledge.pendingReview, go: () => setView('memory') });
+      const s = state.sync;
+      if (s && s.ready && s.conflicts) items.push({ icon: '⚠️', text: 'تعارضات في المزامنة', count: s.conflicts, go: () => setView('sync') });
+      if (s && s.ready && ((s.heldOutgoing || 0) > 0 || s.heldIncoming)) items.push({ icon: '🛑', text: 'حذف جماعي في المزامنة ينتظر تأكيدك', count: null, go: () => setView('sync') });
+    } finally {
+      decisionsBusy = false;
+    }
+    showWhen(card, true);
+    $('#decisionsList').replaceChildren(
+      ...(items.length
+        ? items.map((it) =>
+            el('button', {
+              className: 'decision-item',
+              attrs: { type: 'button' },
+              children: [el('span', { className: 'decision-icon', text: it.icon }), el('span', { className: 'decision-text', text: it.text }), it.count ? el('span', { className: 'badge warn', text: String(it.count) }) : null],
+            })
+          )
+        : [el('p', { className: 'small muted', text: '✅ لا شيء ينتظر قرارك الآن.' })])
+    );
+    $$('#decisionsList .decision-item').forEach((b, i) => b.addEventListener('click', items[i].go));
   }
 
   function renderSyncAlertBanner() {
@@ -792,6 +932,8 @@
       if (state.view === 'knowledge') loadKnowledgeView();
       if (state.view === 'bridge') loadBridgeView();
       else loadBridgeBadge();
+      loadDecisions();
+      renderSyncButton();
     }
     state.autoLockAt = state.vault.unlocked ? Date.now() + (state.vault.secondsUntilAutoLock || 0) * 1000 : null;
     renderVaultChrome();
@@ -3113,6 +3255,7 @@
     'open-conversations': (b) => openConversations(b.dataset.mode),
     'sync-refresh': () => loadSync(),
     'settings-gate': (b) => showSettingsGate(b.dataset.gate),
+    'sync-popover': () => toggleSyncPopover(),
     'open-settings-gate': (b) => openSettingsGate(b.dataset.gate),
     'sync-now': (b) => syncAction(b, '/api/sync/now'),
     'restart-server': (b) => restartServer(b),
@@ -3295,6 +3438,15 @@
 
   // ===================== ربط الأحداث =====================
   function bindEvents() {
+    // 4.3.1: نافذة المزامنة تُغلق بالضغط خارجها
+    document.addEventListener('click', (e) => {
+      const pop = $('#syncPopover');
+      if (pop && !pop.hidden && !e.target.closest('.sync-pop-wrap')) toggleSyncPopover(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('#syncPopover').hidden) toggleSyncPopover(false);
+    });
+
     document.addEventListener('click', (e) => {
       const target = e.target.closest('[data-action]');
       if (!target || target.tagName === 'FORM') return;

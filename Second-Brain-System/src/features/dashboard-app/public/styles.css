@@ -466,3 +466,18 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
   .settings-index { position: static; flex-direction: row; flex-wrap: wrap; }
   .settings-tab { padding: 6px 10px; }
 }
+
+/* ===================== 4.3.1: زر المزامنة ونافذته، و«بانتظار قرارك» ===================== */
+.sync-pop-wrap { position: relative; }
+.sync-btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; font-size: 0.86rem; white-space: nowrap; }
+.sync-btn:hover { border-color: var(--line-strong); }
+.sync-btn.is-ok { border-color: var(--green); background: var(--green-soft); }
+.sync-btn.is-warn { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
+.sync-popover { position: absolute; top: calc(100% + 8px); inset-inline-end: 0; z-index: 40; width: min(360px, 92vw); background: var(--bg, #0b1220); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 12px 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.sync-pop-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sync-popover h3 { margin: 10px 0 4px; }
+.sync-devices li { padding: 2px 0; }
+.decisions-card { margin-bottom: 14px; }
+.decisions-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.decision-item { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--amber); background: var(--amber-soft); color: var(--text); border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font: inherit; }
+.decision-item:hover { border-color: var(--line-strong); }
