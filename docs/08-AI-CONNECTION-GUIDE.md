@@ -135,9 +135,9 @@
 ## 🧩 الذاكرة المشتركة مع Claude Code و Antigravity (MCP)
 - خادم الذاكرة `src/tools/mcp-memory-server.ts` يعمل عبر stdio، وفيه 6 أدوات `second_brain_*`. عبره يقرأ الوكيلان ملف القائد وسياق المشروع، ويسجّلان القرارات.
 - التسجيل يدوياً على جهاز جديد (قبل المثبّت في المرحلة **ب**):
-  1. خذ نسخة احتياطية من الملف `~/.claude.json` لـ Claude Code، ومن الملف `~/.gemini/antigravity/mcp_config.json` لـ Antigravity.
+  1. خذ نسخة احتياطية من الملف `~/.claude.json` لـ Claude Code، ومن ملف Antigravity: `~/.gemini/config/mcp_config.json` (منذ Antigravity 2.0؛ والمسار الدقيق يُنسخ من زر «Copy Config File Path» في Customizations ← Installed ← MCP Servers). الملف القديم `~/.gemini/antigravity/mcp_config.json` لم يعد يُقرأ (ISS-056).
   2. أضف خادماً باسم `second-brain` بالأمر `node`، ومعامله المسار الكامل لملف `mcp-memory-server.ts`. استخدم الشرطة الأمامية `/` في المسار.
-  3. أعد تشغيل الأداة، ثم تحقق من ظهور أدوات `second_brain_*`.
+  3. أعد تشغيل الأداة، ثم تحقق من ظهور أدوات `second_brain_*`. في Antigravity: Customizations ← Installed ← MCP Servers يجب أن يظهر `second-brain` بنقطة خضراء وعدد أدواته.
 - **مفاتيح الأدوات وسجل العمليات (منذ 3.8.0):**
   - **المفاتيح:** من صفحة «🔌 الربط» ← بطاقة «🧩 أدوات MCP على هذا الجهاز». تفعّل أو تعطّل كل أداة، والمعطّلة لا تظهر للوكيلين وتُرفض فوراً، بلا إعادة تشغيل. والمعادة تظهر في المحادثة المفتوحة خلال ثوانٍ (منذ 3.8.2). الإعداد خاص بكل جهاز (`settings.json` ← `mcp.disabledTools`).
   - **جسر الوكلاء (منذ 4.2.0):** لكي يعمل البرنامج وكيلاً في الجسر، أضف معرّفه إلى معاملات الخادم: `"args": ["<المسار>/mcp-memory-server.ts", "--agent=<المعرّف>"]` (أو المتغير `SECOND_BRAIN_AGENT`). سجّل الوكيل أولاً في لوحة «🌉 الجسر» ← «🤖 الوكلاء»، فهي تعطيك السطر جاهزاً. فتظهر أربع أدوات `second_brain_bridge_*`. ولبرنامج ثانٍ يقرأ إعداد Claude Code نفسه (`ollama launch claude`) أعطه ملف إعداد MCP مستقلاً بمعرّف آخر.

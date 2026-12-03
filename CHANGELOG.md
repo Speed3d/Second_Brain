@@ -11,6 +11,15 @@
 
 ---
 
+## [4.2.1] — 2026-12-04 — ملف إعداد Antigravity الصحيح (ISS-056)
+### أُصلح
+- **ISS-056:** Antigravity 2.0 يقرأ خوادم MCP من `~/.gemini/config/mcp_config.json`، لا من `~/.gemini/antigravity/mcp_config.json` المذكور في وثائقنا، فتسجيل Second Brain هناك لم يعمل قط (والخطأ صامت). على Windows أُضيف `second-brain` إلى الملف الصحيح (بـ `--agent=antigravity`) فظهر بنقطة خضراء و 12 أداة.
+### حُدّث
+- **المسار وطريقة معرفته** (Customizations ← Installed ← MCP Servers ← «Copy Config File Path») في `docs/08` و `docs/00` و `README.md`، وفي نص «سطر إعداد MCP» في لوحة الجسر.
+- **`docs/13`** (ISS-056)، و **`docs/03`** (التحديث #83 وتصحيح خطوة في #82)، و **`docs/12`** و **`docs/17`** (الخطوات التالية بلا أرقام إصدارات مسبقة).
+### اختبارات
+- لا تغيير في المنطق. **205/205 في 36 حزمة.**
+
 ## [4.2.0] — 2026-12-03 — «🌉 جسر الوكلاء»: وكلاء متعددون بمستويات، ونمطا اعتماد، والقائد فوق الجميع (3.3)
 ### أُضيف
 - **`src/features/agent-bridge/`** (`bridge-types.ts` و `bridge-store.ts` و `bridge-service.ts`): تنفيذ تصميم `docs/12` القسم 3.3.

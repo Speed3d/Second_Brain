@@ -424,7 +424,7 @@
                   el('details', {
                     children: [
                       el('summary', { className: 'small', text: '🧩 سطر إعداد MCP لهذا الوكيل' }),
-                      el('p', { className: 'small muted', text: 'في إعداد MCP لبرنامج هذا الوكيل (~/.claude.json لـ Claude Code، أو ~/.gemini/antigravity/mcp_config.json لـ Antigravity)، اجعل خادم second-brain بهذا الشكل، ثم أعد تشغيل البرنامج. المعرّف بعد --agent هو ما يعرّف الوكيل.' }),
+                      el('p', { className: 'small muted', text: 'في إعداد MCP لبرنامج هذا الوكيل (~/.claude.json لـ Claude Code، أو ~/.gemini/config/mcp_config.json لـ Antigravity 2.0، ومساره الدقيق من زر «Copy Config File Path» في Customizations ← Installed ← MCP Servers)، اجعل خادم second-brain بهذا الشكل، ثم أعد تشغيل البرنامج. المعرّف بعد --agent هو ما يعرّف الوكيل.' }),
                       a.harness === 'claude-code-ollama' ? el('p', { className: 'small', text: '⚠️ Claude Code على Ollama يقرأ إعداد Claude Code نفسه: أعطه ملف إعداد MCP مستقلاً (--mcp-config) حتى لا يأخذ معرّف Claude.' }) : null,
                       el('pre', { className: 'mono small pre-wrap', attrs: { dir: 'ltr' }, text: a.mcp.json }),
                       h.button('📋 نسخ', 'btn-ghost btn-sm', () => copyText(a.mcp.json)),

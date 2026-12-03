@@ -76,7 +76,7 @@ node src/tools/code-registry-scanner.ts
 ```
 
 - **Claude Code:** في `~/.claude.json` (لكل المشاريع) أو في ملف `.mcp.json` داخل مشروع محدد.
-- **Google Antigravity:** في `~/.gemini/antigravity/mcp_config.json`.
+- **Google Antigravity:** في `~/.gemini/config/mcp_config.json` (منذ Antigravity 2.0). المسار الدقيق في نسختك: Customizations ← Installed ← MCP Servers ← زر «Copy Config File Path». والملف القديم `~/.gemini/antigravity/mcp_config.json` لم يعد يُقرأ. وبعد التعديل أعد تشغيل Antigravity، وتأكد أن `second-brain` يظهر في القائمة نفسها بنقطة خضراء.
 
 الأدوات المتاحة: ملف القائد، نظرة المشاريع، تفاصيل مشروع، استرجاع الذاكرة، البحث فيها، وتسجيل القرارات، والبحث في المعرفة، وسجل القرارات. الخادم لا يصل إلى الخزنة إطلاقاً.
 
