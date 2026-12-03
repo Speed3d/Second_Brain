@@ -170,6 +170,12 @@
   }
 
   function setView(view) {
+    // 4.3.2: «الذاكرة» تبويب داخل «المعرفة» (ويُحوَّل إليه أي رابط أو اختيار محفوظ قديم)
+    if (view === 'memory') {
+      kv.pendingTab = 'memory';
+      view = 'knowledge';
+    }
+    if (view === 'knowledge' && state.view !== 'knowledge') kv.autoTab = true;
     if (!$('[data-panel="' + view + '"]')) view = 'command';
     if (state.view === 'settings' && view !== 'settings') lockSettings();
     state.view = view;
@@ -191,8 +197,8 @@
     if (view === 'settings') requireSettingsAuth();
     if (view === 'command') loadDecisions();
     if (view === 'sync') loadSync();
-    if (view === 'memory') loadKnowledge();
     if (view === 'knowledge') loadKnowledgeView();
+    if (view === 'knowledge') loadKnowledge();
     if (view === 'bridge') loadBridgeView();
   }
 
@@ -495,7 +501,7 @@
       const [bridgeState, knowledge] = await Promise.all([api('/api/bridge/state').catch(() => null), api('/api/knowledge/status').catch(() => null)]);
       if (bridgeState) setBridgeBadge(bridgeState.pendingCount);
       if (bridgeState && bridgeState.pendingCount) items.push({ icon: '🌉', text: 'جولات في الجسر تنتظر موافقتك', count: bridgeState.pendingCount, go: () => setView('bridge') });
-      if (knowledge && knowledge.pendingReview) items.push({ icon: '🧾', text: 'اقتراحات في قائمة مراجعة المعرفة', count: knowledge.pendingReview, go: () => setView('memory') });
+      if (knowledge && knowledge.pendingReview) items.push({ icon: '🧾', text: 'اقتراحات في قائمة مراجعة المعرفة', count: knowledge.pendingReview, go: () => openKnowledgeTab('review') });
       const s = state.sync;
       if (s && s.ready && s.conflicts) items.push({ icon: '⚠️', text: 'تعارضات في المزامنة', count: s.conflicts, go: () => setView('sync') });
       if (s && s.ready && ((s.heldOutgoing || 0) > 0 || s.heldIncoming)) items.push({ icon: '🛑', text: 'حذف جماعي في المزامنة ينتظر تأكيدك', count: null, go: () => setView('sync') });
@@ -1483,7 +1489,7 @@
   }
 
   // ===================== 4.1.0: لوحة «🧠 المعرفة» (المخطط والخط الزمني) =====================
-  const kv = { graph: null, data: null, selected: null, pendingFocus: null, pendingMarks: null, fitTimer: null };
+  const kv = { graph: null, data: null, selected: null, pendingFocus: null, pendingMarks: null, fitTimer: null, pendingTab: null, autoTab: false };
 
   function knowledgeQuery() {
     const params = new URLSearchParams();
@@ -1559,6 +1565,12 @@
     fillSelect($('#knowledgeProject'), 'كل المشاريع', g.projects.map((p) => ({ value: p.id, label: p.name })).concat([{ value: 'none', label: 'عامة (بلا مشروع)' }]));
     fillSelect($('#knowledgeType'), 'كل الأنواع', g.types.map((x) => ({ value: x.id, label: x.labelAr + ' (' + x.count + ')' })));
     $('#knowledgePendingBadge').textContent = String(st.pendingReview);
+    $('#knowledgePendingBadge').className = st.pendingReview ? 'badge warn' : 'badge';
+    if (kv.pendingTab || kv.autoTab) {
+      showKnowledgeTab(kv.pendingTab || (st.pendingReview ? 'review' : store.get('knowledgeTab', 'graph')), !kv.pendingTab);
+      kv.pendingTab = null;
+      kv.autoTab = false;
+    }
     $('#knowledgeGraphSummary').textContent = g.nodes.length ? '🕸️ ' + g.summaryAr + '.' : '';
     const colors = (window.SBGraphView && window.SBGraphView.TYPE_COLORS) || {};
     const present = new Set(g.nodes.map((n) => n.type));
@@ -1585,7 +1597,7 @@
     $('#knowledgeTimelineSummary').textContent = t.total ? '— ' + t.summaryAr : '';
     if (!t.items.length) {
       $('#knowledgeTimeline').replaceChildren(
-        el('p', { className: 'muted small', text: totalNodes ? 'لا شيء يطابق التصفية.' : 'المعرفة فارغة بعد. اعتمد اقتراحات من قائمة المراجعة، أو استخرج من محادثاتك في قسم «الذاكرة».' })
+        el('p', { className: 'muted small', text: totalNodes ? 'لا شيء يطابق التصفية.' : 'المعرفة فارغة بعد. اعتمد اقتراحات من تبويب «🧾 المراجعة»، أو استخرج من محادثاتك هناك.' })
       );
       return;
     }
@@ -1606,9 +1618,9 @@
               className: 'plain-list',
               children: grp.items.map((it) => {
                 const b = button('', 'btn-ghost timeline-item', () => {
+                  // 4.3.2: الخط الزمني تبويب مستقل، فالعقدة تُفتح في تبويب المخطط بتفاصيلها
+                  showKnowledgeTab('graph');
                   openKnowledgeNode(it.id);
-                  // الخط الزمني تحت المخطط: نصعد إليه حتى يرى القائد العقدة وتفاصيلها
-                  $('.knowledge-layout').scrollIntoView({ behavior: 'smooth', block: 'start' });
                 });
                 b.replaceChildren(
                   el('span', { className: 'badge', text: it.typeAr }),
@@ -1626,6 +1638,85 @@
   }
 
   /** من الخط الزمني أو من علاقة: يحرّك المخطط إلى العقدة ويعرض تفاصيلها */
+  // ===================== 4.3.2: تبويبات «المعرفة» والبحث الموحّد (docs/18) =====================
+  const KNOWLEDGE_TABS = ['review', 'graph', 'timeline', 'memory'];
+
+  /** remember=false: اختيار آلي (ما ينتظر المراجعة) لا يُحفظ كتفضيل للقائد */
+  function showKnowledgeTab(tab, remember) {
+    if (KNOWLEDGE_TABS.indexOf(tab) < 0) tab = 'graph';
+    $$('.knowledge-tab').forEach((p) => (p.hidden = p.dataset.tab !== tab));
+    $$('.knowledge-tab-btn').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    if (remember !== false) store.set('knowledgeTab', tab);
+    if (tab === 'graph' && kv.graph) {
+      kv.graph.resize(); // كان مخفياً فمقاسه صفر
+      fitGraphWhenSettled();
+    }
+  }
+
+  /** من أي مكان (مثل «بانتظار قرارك»): يفتح «المعرفة» على تبويب */
+  function openKnowledgeTab(tab) {
+    if (state.view === 'knowledge') return showKnowledgeTab(tab);
+    kv.pendingTab = tab;
+    setView('knowledge');
+  }
+
+  /** بحث واحد في عُقد المعرفة (بالعنوان) وسجلات الذاكرة (بالعنوان والملخص والمشروع) */
+  function renderUnifiedSearch() {
+    const box = $('#unifiedResults');
+    const term = ($('#knowledgeUnifiedSearch').value || '').trim().toLowerCase();
+    if (!term) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    const typeAr = {};
+    ((kv.data && kv.data.types) || []).forEach((t) => (typeAr[t.id] = t.labelAr));
+    const nodes = ((kv.data && kv.data.nodes) || []).filter((n) => (n.title || '').toLowerCase().indexOf(term) >= 0).slice(0, 8);
+    const mems = (state.memories || []).filter((m) => [m.title, m.summaryAr, m.projectId].join(' ').toLowerCase().indexOf(term) >= 0).slice(0, 8);
+    const group = (title, items) => el('div', { className: 'unified-group', children: [el('h3', { className: 'small', text: title })].concat(items) });
+    const parts = [];
+    if (nodes.length)
+      parts.push(
+        group(
+          '🕸️ في المعرفة (' + nodes.length + ')',
+          nodes.map((n) =>
+            button('', 'btn-ghost unified-item', () => {
+              box.hidden = true;
+              showKnowledgeTab('graph');
+              openKnowledgeNode(n.id);
+            })
+          )
+        )
+      );
+    if (mems.length)
+      parts.push(
+        group(
+          '💬 في الذاكرة (' + mems.length + ')',
+          mems.map((m) =>
+            button('', 'btn-ghost unified-item', () => {
+              box.hidden = true;
+              $('#memorySearch').value = m.title;
+              renderMemory();
+              showKnowledgeTab('memory');
+            })
+          )
+        )
+      );
+    // نص الأزرار يُكتب بعد الإنشاء (button() يأخذ نصاً واحداً)
+    let i = 0;
+    const flat = nodes.map((n) => [typeAr[n.type] || n.type, n.title]).concat(mems.map((m) => ['ذاكرة', m.title + (m.projectId ? ' · ' + m.projectId : '')]));
+    box.hidden = false;
+    box.replaceChildren(...(parts.length ? parts : [el('p', { className: 'small muted', text: 'لا نتائج في المعرفة ولا في الذاكرة.' })]));
+    $$('.unified-item', box).forEach((b) => {
+      const [kind, title] = flat[i++];
+      b.replaceChildren(el('span', { className: 'badge', text: kind }), el('span', { className: 'timeline-title', text: ' ' + title }));
+    });
+  }
+
   function openKnowledgeNode(id) {
     if (kv.graph) kv.graph.focusOn(id);
     showKnowledgeNode(id);
@@ -1635,6 +1726,7 @@
   function openKnowledgeAt(id, marks) {
     kv.pendingFocus = id;
     kv.pendingMarks = marks && marks.length > 1 ? marks : null;
+    kv.pendingTab = 'graph';
     $('#knowledgeSearch').value = '';
     setView('knowledge');
     window.scrollTo({ top: 0 }); // صفحة المشروع طويلة، والمخطط أعلى اللوحة
@@ -2097,6 +2189,8 @@
     list.replaceChildren();
     const term = ($('#memorySearch').value || '').trim().toLowerCase();
     const items = state.memories.filter((m) => !term || [m.title, m.summaryAr, m.projectId].join(' ').toLowerCase().indexOf(term) >= 0);
+    const badge = $('#memoryCountBadge');
+    if (badge) badge.textContent = String(state.memories.length);
     if (state.locked) {
       list.appendChild(el('div', { className: 'empty-state', text: '🔒 افتح الخزنة لعرض الذاكرة المشتركة.' }));
       return;
@@ -3343,7 +3437,8 @@
       if (d) d.close();
     },
     'back-to-projects': () => setView('projects'),
-    'knowledge-to-review': () => setView('memory'),
+    'knowledge-to-review': () => openKnowledgeTab('review'),
+    'knowledge-tab': (b) => showKnowledgeTab(b.dataset.tab),
     'graph-zoom': (b) => kv.graph && kv.graph.zoomBy(Number(b.dataset.factor) || 1),
     'graph-reset': () => kv.graph && kv.graph.reset(),
     'test-provider': (b) => testProvider(b),
@@ -3517,6 +3612,13 @@
       toast('🔊 الصوت المختار: ' + e.target.value, 'ok');
     });
     $('#memorySearch').addEventListener('input', renderMemory);
+    $('#knowledgeUnifiedSearch').addEventListener('input', renderUnifiedSearch);
+    $('#knowledgeUnifiedSearch').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.target.value = '';
+        renderUnifiedSearch();
+      }
+    });
 
     document.addEventListener('keydown', (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);

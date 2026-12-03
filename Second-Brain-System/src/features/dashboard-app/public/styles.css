@@ -481,3 +481,16 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .decisions-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .decision-item { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--amber); background: var(--amber-soft); color: var(--text); border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font: inherit; }
 .decision-item:hover { border-color: var(--line-strong); }
+
+/* ===================== 4.3.2: «المعرفة» بتبويبات وبحث واحد ===================== */
+.knowledge-ask { position: relative; margin-top: 4px; }
+.knowledge-ask input[type=search] { width: 100%; font-size: 1rem; padding: 12px 14px; border-radius: var(--radius-sm); }
+.unified-results { position: absolute; inset-inline: 0; top: calc(100% + 6px); z-index: 30; max-height: 60vh; overflow: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 10px 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.unified-group + .unified-group { margin-top: 10px; }
+.unified-group h3 { margin: 0 0 6px; color: var(--cyan); }
+.unified-item { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: start; white-space: normal; height: auto; }
+.knowledge-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 12px; border-bottom: 1px solid var(--line); }
+.knowledge-tab-btn { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 9px 14px; cursor: pointer; font: inherit; margin-bottom: -1px; }
+.knowledge-tab-btn:hover { color: var(--text); }
+.knowledge-tab-btn.is-active { color: var(--text); border-bottom-color: var(--cyan); font-weight: 700; }
+.knowledge-tab-btn .badge { margin-inline-start: 4px; }

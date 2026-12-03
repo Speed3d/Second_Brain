@@ -109,7 +109,8 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   assert.ok(nav.includes('data-view="settings"'), 'الإعدادات في الشريط');
   for (const v of ['command', 'projects', 'vault', 'knowledge', 'bridge', 'emergency']) assert.ok(nav.includes(`data-view="${v}"`), `«${v}» في الشريط`);
   // أقسام الاستعمال بلا ضبط: الخزنة بلا Passkeys ومفاتيح API، والجسر بلا سجل الوكلاء
-  const vault = html.slice(html.indexOf('data-panel="vault"'), html.indexOf('data-panel="memory"'));
+  const vault = html.slice(html.indexOf('data-panel="vault"'), html.indexOf('data-panel="knowledge"'));
+  assert.ok(vault.length > 100, 'قسم الخزنة يسبق المعرفة');
   for (const n of ['passkeysCard', 'twoFactorCard', 'data-form="ai-key"']) assert.ok(!vault.includes(n), `الخزنة بلا ${n}`);
   assert.match(bridgeJs, /if \(h\.agentsRoot\) h\.agentsRoot\.replaceChildren\(\.\.\.agentsCard\)/, 'سجل وكلاء الجسر يُرسم في الإعدادات');
   assert.match(bridgeJs, /\]\.filter\(Boolean\)\)/, 'ولا «null» في اللوحة');
@@ -122,7 +123,20 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   assert.match(topbar, /id="syncPopover" role="dialog"[^>]*hidden/, 'والنافذة مخفية حتى يُضغط');
   const command = html.slice(html.indexOf('data-panel="command"'), html.indexOf('data-panel="projects"'));
   assert.match(command, /data-commander-only data-shown-when="0" id="decisionsCard" hidden/, '«بانتظار قرارك» في القيادة، للقائد، بشرط ظهور «0» (ISS-033)');
-  passedChecks.push('اختبار الشريط الجانبي والقيادة (خرج «الربط» وقسمه و«المزامنة» مع بقاء صفحة تفاصيلها، وزر المزامنة ونافذته في الشريط العلوي، و«بانتظار قرارك» في القيادة، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
+  // 4.3.2: «الذاكرة» دُمجت في «المعرفة» بأربعة تبويبات وبحث واحد
+  assert.ok(!nav.includes('data-view="memory"') && !html.includes('data-panel="memory"'), '«الذاكرة» لم تعد قسماً مستقلاً');
+  const knowledge = html.slice(html.indexOf('data-panel="knowledge"'), html.indexOf('data-panel="bridge"'));
+  const ktabs = [...knowledge.matchAll(/data-action="knowledge-tab" data-tab="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ktabs, ['review', 'graph', 'timeline', 'memory'], 'تبويبات المعرفة الأربعة، والمراجعة أولاً');
+  for (const [needle, tab] of [['id="knowledgeReviewCard"', 'review'], ['id="extractProvider"', 'review'], ['id="knowledgeCanvas"', 'graph'], ['id="knowledgeTimeline"', 'timeline'], ['id="memoryList"', 'memory'], ['data-action="harvest"', 'memory']] as const) {
+    const at = knowledge.indexOf(needle);
+    const start = knowledge.indexOf(`class="knowledge-tab" data-tab="${tab}"`);
+    const next = knowledge.indexOf('class="knowledge-tab" data-tab="', start + 10);
+    assert.ok(at > start && (next < 0 || at < next), `${needle} في تبويب «${tab}»`);
+    assert.equal(html.indexOf(needle, html.indexOf(needle) + 1), -1, `${needle} في بيت واحد`);
+  }
+  assert.match(knowledge, /id="knowledgeUnifiedSearch"/, 'بحث واحد في المعرفة والذاكرة');
+  passedChecks.push('اختبار الشريط الجانبي والقيادة والمعرفة (خرج «الربط» وقسمه، و«الذاكرة» تبويب في «المعرفة» بتبويباتها الأربعة وبحثها الواحد وكل بطاقة في تبويبها و«المزامنة» مع بقاء صفحة تفاصيلها، وزر المزامنة ونافذته في الشريط العلوي، و«بانتظار قرارك» في القيادة، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
 
   // ===================== 3. منطق الواجهة =====================
   assert.match(appJs, /function settingsFields\(\) \{\n {4}return \$\$\('\[data-form="settings"\] input, \[data-form="settings"\] select'\);/, 'الحقول من كل نماذج الإعدادات');
@@ -135,6 +149,11 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   for (const label of ['⏸️ المزامنة مطفأة', '⚠️ المزامنة غير جاهزة', '⚠️ المزامنة تنتظر قرارك', '⚠️ خطأ في المزامنة', '✅ متزامن']) assert.ok(appJs.includes(label), `حالة الزر «${label}»`);
   assert.match(appJs, /function isRecent\(iso\) \{\n {4}return Boolean\(iso\) && Date\.now\(\) - Date\.parse\(iso\) < 5 \* 60 \* 1000;/, '«يعمل الآن» = ظهر خلال 5 دقائق');
   for (const api of ["api('/api/bridge/state')", "api('/api/knowledge/status')"]) assert.ok(appJs.includes(api), `«بانتظار قرارك» يقرأ ${api}`);
+  // 4.3.2: العناوين القديمة إلى «الذاكرة» تُحوَّل إلى تبويبها، والمراجعة أولاً حين ينتظر شيء، والاختيار الآلي لا يُحفظ تفضيلاً
+  assert.match(appJs, /if \(view === 'memory'\) \{\n {6}kv\.pendingTab = 'memory';\n {6}view = 'knowledge';/, 'رابط «الذاكرة» القديم يفتح تبويبها');
+  assert.match(appJs, /showKnowledgeTab\(kv\.pendingTab \|\| \(st\.pendingReview \? 'review' : store\.get\('knowledgeTab', 'graph'\)\), !kv\.pendingTab\)/, 'ما ينتظر المراجعة يظهر أولاً');
+  assert.match(appJs, /if \(tab === 'graph' && kv\.graph\) \{\n {6}kv\.graph\.resize\(\);/, 'المخطط يُعاد قياسه حين يظهر تبويبه');
+  assert.ok(!appJs.includes("setView('memory')"), 'لا رابط باقٍ إلى قسم «الذاكرة»');
   assert.match(appJs, /s\.ready && s\.conflicts\) items\.push/, 'وتعارضات المزامنة');
   assert.match(appJs, /\$\$\('\[data-action="sync-now"\]'\)\.forEach/, 'كل أزرار «زامن الآن» لا الأول وحده');
   assert.ok(!appJs.includes("$('#decisionsCard').hidden ="), 'البطاقة لا تُضبط بـ hidden مباشرة (ISS-033)');
