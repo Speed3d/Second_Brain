@@ -136,7 +136,20 @@ export async function runUiArchitectureTests(): Promise<string[]> {
     assert.equal(html.indexOf(needle, html.indexOf(needle) + 1), -1, `${needle} في بيت واحد`);
   }
   assert.match(knowledge, /id="knowledgeUnifiedSearch"/, 'بحث واحد في المعرفة والذاكرة');
-  passedChecks.push('اختبار الشريط الجانبي والقيادة والمعرفة (خرج «الربط» وقسمه، و«الذاكرة» تبويب في «المعرفة» بتبويباتها الأربعة وبحثها الواحد وكل بطاقة في تبويبها و«المزامنة» مع بقاء صفحة تفاصيلها، وزر المزامنة ونافذته في الشريط العلوي، و«بانتظار قرارك» في القيادة، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
+  // 4.3.3: «العائلة والطوارئ» بثلاثة تبويبات، والبوابة للقائد وحده، وصفحة المشروع بأربعة تبويبات
+  assert.match(nav, /data-view="emergency"><span aria-hidden="true">🛡️<\/span><span>العائلة والطوارئ<\/span>/, 'اسم القسم «العائلة والطوارئ»');
+  const emergency = html.slice(html.indexOf('data-panel="emergency"'), html.indexOf('data-panel="settings"'));
+  const etabs = [...emergency.matchAll(/data-action="panel-tab" data-group="emergency" data-tab="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(etabs, ['portal', 'kit', 'backup'], 'تبويبات العائلة والطوارئ');
+  assert.match(emergency, /data-group="emergency" data-tab="portal" data-commander-only>/, 'تبويب البوابة للقائد وحده');
+  for (const [needle, tab] of [['id="portalCard"', 'portal'], ['data-form="kit"', 'kit'], ['id="backupsList"', 'backup'], ['data-form="restore-drill"', 'backup']] as const) {
+    const at = emergency.indexOf(needle);
+    const start = emergency.indexOf(`class="ptab" data-group="emergency" data-tab="${tab}"`);
+    const next = emergency.indexOf('class="ptab" data-group="emergency"', start + 10);
+    assert.ok(at > start && (next < 0 || at < next), `${needle} في تبويب «${tab}»`);
+  }
+  assert.ok(!emergency.includes('data-form="change-password"') && !emergency.includes('id="familyVaultCard"'), 'وبلا إعدادات (كلمة المرور والخزنة العائلية في الإعدادات)');
+  passedChecks.push('اختبار الشريط الجانبي والقيادة والمعرفة والطوارئ («العائلة والطوارئ» بتبويباتها الثلاثة والبوابة للقائد وبلا إعدادات، وخرج «الربط» وقسمه، و«الذاكرة» تبويب في «المعرفة» بتبويباتها الأربعة وبحثها الواحد وكل بطاقة في تبويبها و«المزامنة» مع بقاء صفحة تفاصيلها، وزر المزامنة ونافذته في الشريط العلوي، و«بانتظار قرارك» في القيادة، وبقيت أقسام الاستعمال، والخزنة بلا إعدادات الدخول ومفاتيح API، وسجل وكلاء الجسر في الإعدادات بلا «null») بنجاح.');
 
   // ===================== 3. منطق الواجهة =====================
   assert.match(appJs, /function settingsFields\(\) \{\n {4}return \$\$\('\[data-form="settings"\] input, \[data-form="settings"\] select'\);/, 'الحقول من كل نماذج الإعدادات');
@@ -154,6 +167,10 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   assert.match(appJs, /showKnowledgeTab\(kv\.pendingTab \|\| \(st\.pendingReview \? 'review' : store\.get\('knowledgeTab', 'graph'\)\), !kv\.pendingTab\)/, 'ما ينتظر المراجعة يظهر أولاً');
   assert.match(appJs, /if \(tab === 'graph' && kv\.graph\) \{\n {6}kv\.graph\.resize\(\);/, 'المخطط يُعاد قياسه حين يظهر تبويبه');
   assert.ok(!appJs.includes("setView('memory')"), 'لا رابط باقٍ إلى قسم «الذاكرة»');
+  // 4.3.3: صفحة المشروع بأربعة تبويبات، والتبويب المختار آلياً لا يُحفظ، وتبويب القائد لا يُختار بلا جلسته
+  assert.match(appJs, /\.\.\.panelTabs\('project', \[\n {8}\{ id: 'overview'[^\n]*\n {8}\{ id: 'run'[^\n]*\n {8}\{ id: 'decisions'[^\n]*\n {8}\{ id: 'conversations'/, 'صفحة المشروع: نظرة، والتشغيل و Git، والقرارات والذاكرة، والمحادثات');
+  assert.match(appJs, /if \(btn && btn\.hasAttribute\('data-commander-only'\) && !isCommander\(\)\)/, 'تبويب القائد لا يُختار بلا جلسته');
+  assert.match(appJs, /projectSection\('🗳️ سجل القرارات'/, 'سجل القرارات باقٍ في صفحة المشروع');
   assert.match(appJs, /s\.ready && s\.conflicts\) items\.push/, 'وتعارضات المزامنة');
   assert.match(appJs, /\$\$\('\[data-action="sync-now"\]'\)\.forEach/, 'كل أزرار «زامن الآن» لا الأول وحده');
   assert.ok(!appJs.includes("$('#decisionsCard').hidden ="), 'البطاقة لا تُضبط بـ hidden مباشرة (ISS-033)');

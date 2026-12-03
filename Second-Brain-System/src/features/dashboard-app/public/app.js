@@ -193,7 +193,10 @@
     });
     updateHologramVisibility();
     if (view === 'vault' && state.vault.unlocked) loadSecrets();
-    if (view === 'emergency') loadBackups();
+    if (view === 'emergency') {
+      loadBackups();
+      showPanelTab('emergency', store.get('tab.emergency', isCommander() ? 'portal' : 'kit'), false);
+    }
     if (view === 'settings') requireSettingsAuth();
     if (view === 'command') loadDecisions();
     if (view === 'sync') loadSync();
@@ -700,6 +703,37 @@
   }
 
   // ===================== صفحة المشروع =====================
+  // ===================== 4.3.3: تبويبات عامة للأقسام (docs/18 القاعدة 4) =====================
+  /** يُظهر تبويباً في مجموعة (data-group) ويُخفي غيره. remember=false: اختيار آلي لا يُحفظ */
+  function showPanelTab(group, tab, remember) {
+    const panels = $$('.ptab[data-group="' + group + '"]');
+    if (!panels.length) return;
+    if (!panels.some((p) => p.dataset.tab === tab)) tab = panels[0].dataset.tab;
+    // تبويب للقائد وحده لا يُختار بلا جلسته
+    const btn = $('.ptab-btn[data-group="' + group + '"][data-tab="' + tab + '"]');
+    if (btn && btn.hasAttribute('data-commander-only') && !isCommander()) {
+      const open = $$('.ptab-btn[data-group="' + group + '"]').find((b) => !b.hasAttribute('data-commander-only'));
+      if (open) tab = open.dataset.tab;
+    }
+    panels.forEach((p) => (p.hidden = p.dataset.tab !== tab));
+    $$('.ptab-btn[data-group="' + group + '"]').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    if (remember !== false) store.set('tab.' + group, tab);
+  }
+
+  /** يبني تبويبات من مجموعات أقسام (لصفحة المشروع): [{ id, label, children }] */
+  function panelTabs(group, tabs) {
+    const bar = el('div', {
+      className: 'ptabs',
+      attrs: { role: 'tablist' },
+      children: tabs.map((t) => el('button', { className: 'ptab-btn', text: t.label, attrs: { type: 'button', role: 'tab', 'data-action': 'panel-tab', 'data-group': group, 'data-tab': t.id } })),
+    });
+    return [bar].concat(tabs.map((t) => el('div', { className: 'ptab', attrs: { 'data-group': group, 'data-tab': t.id, role: 'tabpanel' }, children: t.children })));
+  }
+
   function projectSection(title, children) {
     return el('section', { className: 'card project-section', children: [el('h2', { text: title })].concat(children) });
   }
@@ -767,7 +801,7 @@
     const decisionBox = el('div', { className: 'stack', children: [el('p', { className: 'small muted', text: '⏳ جارٍ تحميل سجل القرارات…' })] });
     if (commander) loadDecisionLog(p.id, decisionBox);
 
-    $('#projectBody').replaceChildren(
+    const overview = [
       projectSection('📌 ما هو؟', [
         tags,
         el('p', { text: p.descriptionAr || '—' }),
@@ -776,6 +810,8 @@
       ]),
       projectSection('🧭 الخلاصة: ماذا يخدم وكيف يعمل', [summaryBox, el('div', { className: 'card-actions', children: [genBtn] })]),
       ...(commander ? [projectSection('📤 المعرفة في Obsidian', [knowledgeExportToggle(p)])] : []),
+    ];
+    const runAndGit = [
       el('div', {
         className: 'card-grid two',
         children: [
@@ -787,6 +823,8 @@
         plainList(r.criticalFiles, (c) => el('li', { children: [el('span', { className: 'mono', text: c.path }), el('div', { className: 'muted', text: c.reasonAr + ' — ' + c.stateAr })] }), 'لم تُكتشف ملفات حساسة.'),
       ]),
       projectSection('📜 آخر التغييرات', [plainList(d.changelog, (c) => el('li', { text: c }), 'لا يوجد سجل تغييرات بعد.')]),
+    ];
+    const decisions = [
       ...(commander ? [projectSection('🗳️ سجل القرارات', [decisionBox])] : []),
       projectSection('🧠 القرارات والذاكرة', [
         plainList(
@@ -795,6 +833,8 @@
           'لا توجد سجلات ذاكرة لهذا المشروع.'
         ),
       ]),
+    ];
+    const conversations = [
       projectSection('💬 المحادثات المؤرشفة', [
         plainList(
           d.conversations,
@@ -809,11 +849,21 @@
               ],
             });
           },
-          'لا توجد محادثات مؤرشفة. اجمعها من قسم "الذاكرة".'
+          'لا توجد محادثات مؤرشفة. اجمعها من «🧠 المعرفة ← 💬 الذاكرة والمحادثات».'
         ),
+      ]),
+    ];
+    // 4.3.3 (docs/18 القاعدة 4): أربعة تبويبات بدل 11 قسماً متتالياً
+    $('#projectBody').replaceChildren(
+      ...panelTabs('project', [
+        { id: 'overview', label: '📌 نظرة', children: overview },
+        { id: 'run', label: '▶️ التشغيل و Git', children: runAndGit },
+        { id: 'decisions', label: '🗳️ القرارات والذاكرة', children: decisions },
+        { id: 'conversations', label: '💬 المحادثات (' + d.conversations.length + ')', children: conversations },
       ]),
       el('p', { className: 'small muted', text: 'آخر فحص: ' + String(r.scannedAt).slice(0, 16).replace('T', ' ') })
     );
+    showPanelTab('project', store.get('tab.project', 'overview'), false);
   }
 
   // 4.0.3: تصدير معرفة المشروع غير الحساسة إلى Obsidian (05-Knowledge)، معطّل افتراضياً
@@ -940,6 +990,8 @@
       else loadBridgeBadge();
       loadDecisions();
       renderSyncButton();
+      // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
+      if (state.view === 'emergency') showPanelTab('emergency', store.get('tab.emergency', after === 'commander' ? 'portal' : 'kit'), false);
     }
     state.autoLockAt = state.vault.unlocked ? Date.now() + (state.vault.secondsUntilAutoLock || 0) * 1000 : null;
     renderVaultChrome();
@@ -3349,6 +3401,7 @@
     'open-conversations': (b) => openConversations(b.dataset.mode),
     'sync-refresh': () => loadSync(),
     'settings-gate': (b) => showSettingsGate(b.dataset.gate),
+    'panel-tab': (b) => showPanelTab(b.dataset.group, b.dataset.tab),
     'sync-popover': () => toggleSyncPopover(),
     'open-settings-gate': (b) => openSettingsGate(b.dataset.gate),
     'sync-now': (b) => syncAction(b, '/api/sync/now'),

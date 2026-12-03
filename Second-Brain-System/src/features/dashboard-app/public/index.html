@@ -55,7 +55,7 @@
       <button type="button" class="nav-btn" data-action="view" data-view="vault"><span aria-hidden="true">🔐</span><span>الخزنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🧠</span><span>المعرفة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
-      <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>الطوارئ</span></button>
+      <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>العائلة والطوارئ</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="settings"><span aria-hidden="true">⚙️</span><span>الإعدادات</span></button>
       <div class="sidebar-foot">
         <button type="button" class="icon-btn" id="soundToggle" data-action="toggle-sound" aria-pressed="false" title="المؤثرات الصوتية">🔇</button>
@@ -356,35 +356,16 @@
         <div data-commander-only data-shown-when="0" id="bridgeBody" hidden></div>
       </section>
 
-      <!-- الطوارئ -->
+      <!-- العائلة والطوارئ (4.3.3، docs/18): تبويبات بدل شبكة مدمجة -->
       <section class="view" data-panel="emergency" aria-labelledby="h-emergency" hidden>
-        <div class="view-head"><h1 id="h-emergency">الطوارئ والنسخ الاحتياطي</h1></div>
-        <div class="card-grid two">
-          <div class="card">
-            <h2>🖨️ كتيب الطوارئ للعائلة</h2>
-            <p class="small muted">أدخل مفتاح الطوارئ الحالي؛ يتحقق البرنامج أنه يفتح الخزنة قبل الطباعة. الكتيب لا يُحفظ على القرص.</p>
-            <form data-form="kit" class="stack">
-              <label>مفتاح الطوارئ<input name="emergencyKey" dir="ltr" autocomplete="off" placeholder="SB-XXXX-XXXX-…" /></label>
-              <label>رسالة شخصية (اختياري)<textarea name="personalMessageAr" rows="2" maxlength="4000"></textarea></label>
-              <button type="submit" class="btn btn-primary">🖨️ فتح الكتيب للطباعة</button>
-            </form>
-            <div class="key-reveal" id="keyReveal" hidden></div>
-          </div>
-          <div class="card">
-            <h2>💾 النسخ الاحتياطي المشفر</h2>
-            <p class="small muted">تُفتح النسخة بكلمة المرور (كاملة)، أو بمفتاح الطوارئ (الجزء العائلي منها فقط)، حتى على جهاز جديد.</p>
-            <button type="button" class="btn btn-primary" data-action="backup">💾 نسخة احتياطية الآن</button>
-            <div class="list compact" id="backupsList"></div>
-            <details data-commander-only>
-              <summary class="small">🧪 تمرين الاستعادة (تحقق أن النسخة تُستعاد فعلاً)</summary>
-              <p class="small muted">يستعيد أحدث نسخة في مجلد مؤقت معزول، ويتحقق من: فتح الخزنة، والمحادثات، والذاكرة، والمشاريع، وملفات Obsidian، وعدم فقدان أي ملف، ثم يحذف المجلد. الأفضل تشغيله على جهاز غير الذي أنشأ النسخة.</p>
-              <form data-form="restore-drill" class="form-grid">
-                <label class="span-2">كلمة المرور الرئيسية<input type="password" name="key" autocomplete="current-password" required /></label>
-                <div class="span-2 form-actions"><button type="submit" class="btn btn-ghost">🧪 ابدأ التمرين</button></div>
-              </form>
-              <div class="report" id="drillReport" hidden></div>
-            </details>
-          </div>
+        <div class="view-head"><h1 id="h-emergency">🛡️ العائلة والطوارئ</h1></div>
+        <p class="muted">ما تحتاجه العائلة إن غبت: البوابة التي تراها بمفتاح الطوارئ، والكتيب المطبوع، والنسخ الاحتياطية. وإعدادات الخزنة العائلية ومفتاح الطوارئ في «⚙️ الإعدادات».</p>
+        <div class="ptabs" role="tablist" aria-label="أقسام العائلة والطوارئ">
+          <button type="button" class="ptab-btn" role="tab" data-action="panel-tab" data-group="emergency" data-tab="portal" data-commander-only>👪 بوابة العائلة</button>
+          <button type="button" class="ptab-btn" role="tab" data-action="panel-tab" data-group="emergency" data-tab="kit">🖨️ كتيب الطوارئ</button>
+          <button type="button" class="ptab-btn" role="tab" data-action="panel-tab" data-group="emergency" data-tab="backup">💾 النسخ الاحتياطي</button>
+        </div>
+        <div class="ptab" data-group="emergency" data-tab="portal" role="tabpanel" hidden>
           <div class="card" data-commander-only data-shown-when="0" id="portalCard" hidden>
             <h2>👪 بوابة العائلة</h2>
             <p class="small muted">ما تكتبه هنا يدخل الخزنة العائلية مباشرة، فتراه العائلة بمفتاح الطوارئ في «❤️ وضع العائلة»، ويعرفه المساعد العائلي.</p>
@@ -400,6 +381,35 @@
               <summary class="small">📝 سجل خطوات الطوارئ (<span id="portalLogCount">0</span>)</summary>
               <p class="small muted">كل ما يحدث في وضع العائلة يُسجَّل هنا تلقائياً (فتح الخزنة وقفلها، وأسئلة المساعد، وحذف المحادثات)، ومعه ملاحظات العائلة. السجل مشفّر بالمفتاح العائلي ولا يُعدَّل.</p>
               <div class="list compact" id="portalLog"></div>
+            </details>
+          </div>
+        </div>
+        <div class="ptab" data-group="emergency" data-tab="kit" role="tabpanel" hidden>
+          <div class="card">
+            <h2>🖨️ كتيب الطوارئ للعائلة</h2>
+            <p class="small muted">أدخل مفتاح الطوارئ الحالي؛ يتحقق البرنامج أنه يفتح الخزنة قبل الطباعة. الكتيب لا يُحفظ على القرص.</p>
+            <form data-form="kit" class="stack">
+              <label>مفتاح الطوارئ<input name="emergencyKey" dir="ltr" autocomplete="off" placeholder="SB-XXXX-XXXX-…" /></label>
+              <label>رسالة شخصية (اختياري)<textarea name="personalMessageAr" rows="2" maxlength="4000"></textarea></label>
+              <button type="submit" class="btn btn-primary">🖨️ فتح الكتيب للطباعة</button>
+            </form>
+            <div class="key-reveal" id="keyReveal" hidden></div>
+          </div>
+        </div>
+        <div class="ptab" data-group="emergency" data-tab="backup" role="tabpanel" hidden>
+          <div class="card">
+            <h2>💾 النسخ الاحتياطي المشفر</h2>
+            <p class="small muted">تُفتح النسخة بكلمة المرور (كاملة)، أو بمفتاح الطوارئ (الجزء العائلي منها فقط)، حتى على جهاز جديد.</p>
+            <button type="button" class="btn btn-primary" data-action="backup">💾 نسخة احتياطية الآن</button>
+            <div class="list compact" id="backupsList"></div>
+            <details data-commander-only>
+              <summary class="small">🧪 تمرين الاستعادة (تحقق أن النسخة تُستعاد فعلاً)</summary>
+              <p class="small muted">يستعيد أحدث نسخة في مجلد مؤقت معزول، ويتحقق من: فتح الخزنة، والمحادثات، والذاكرة، والمشاريع، وملفات Obsidian، وعدم فقدان أي ملف، ثم يحذف المجلد. الأفضل تشغيله على جهاز غير الذي أنشأ النسخة.</p>
+              <form data-form="restore-drill" class="form-grid">
+                <label class="span-2">كلمة المرور الرئيسية<input type="password" name="key" autocomplete="current-password" required /></label>
+                <div class="span-2 form-actions"><button type="submit" class="btn btn-ghost">🧪 ابدأ التمرين</button></div>
+              </form>
+              <div class="report" id="drillReport" hidden></div>
             </details>
           </div>
         </div>
