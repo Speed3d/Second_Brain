@@ -39,6 +39,8 @@ export const AR_COUNT = {
   note: { one: 'ملاحظة واحدة', two: 'ملاحظتان', few: 'ملاحظات', many: 'ملاحظة', single: 'ملاحظة' },
   // 4.1.0
   decision: { one: 'قرار واحد', two: 'قراران', few: 'قرارات', many: 'قراراً', single: 'قرار' },
+  // 4.2.0: جسر الوكلاء
+  round: { one: 'جولة واحدة', two: 'جولتان', few: 'جولات', many: 'جولة', single: 'جولة' },
 } satisfies Record<string, ArabicCountForms>;
 
 /**

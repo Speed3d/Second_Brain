@@ -14,6 +14,9 @@
  *               - 3.8.0: مفتاح تشغيل لكل أداة (المعطّلة لا تظهر وتُرفض)، وسجل عمليات بلا محتوى (mcp-controls.ts).
  *               - 3.8.2 (ISS-043): يُعلن listChanged ويرسل notifications/tools/list_changed عند تغيّر الأدوات المعطّلة،
  *                 فتظهر الأداة المعادة في المحادثة المفتوحة بلا محادثة جديدة.
+ *               - 4.2.0: أربع أدوات «جسر الوكلاء» (docs/12 3.3). تظهر فقط إن شُغّل الخادم بمعرّف وكيل
+ *                 (--agent=<id> أو SECOND_BRAIN_AGENT)، وهو ما يكتبه القائد في إعداد البرنامج المضيف لا النموذج.
+ *                 والمعرّف يُطابَق مع اسم البرنامج (clientInfo). ولا أداة تعتمد أو ترفض: الاعتماد للقائد من الواجهة.
  * ============================================================================
  */
 
@@ -32,6 +35,9 @@ import { conversationNodeId, migrateSharedMemoryToKnowledge } from '../features/
 import { decisionLog, neighborsOf, searchKnowledge } from '../features/knowledge/knowledge-query.ts';
 import { readKnowledgeGraph, type KnowledgeGraph } from '../features/knowledge/knowledge-store.ts';
 import { NODE_TYPES, type KnowledgeNode, type KnowledgeNodeType } from '../features/knowledge/knowledge-types.ts';
+import { agentInbox, agentThreadView, endorseMessage, resolveMcpAgent, submitMessage } from '../features/agent-bridge/bridge-service.ts';
+import { deriveBridgeKey } from '../features/agent-bridge/bridge-store.ts';
+import { ENDORSEMENT_VERDICTS, MESSAGE_TYPES } from '../features/agent-bridge/bridge-types.ts';
 
 /** إصدارات البروتوكول المدعومة (الأحدث أولاً) */
 export const SUPPORTED_MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -41,6 +47,28 @@ const SOURCE_AI_VALUES = ['antigravity-gemini', 'claude-code', 'second-brain-ass
 
 /** البرنامج المتصل بهذه العملية (من رسالة initialize)، لسجل العمليات */
 let connectedClient: { name: string; version: string } = { name: '', version: '' };
+
+/** 4.2.0: أدوات جسر الوكلاء (تظهر فقط بمعرّف وكيل) */
+export const BRIDGE_TOOL_NAMES = ['second_brain_bridge_inbox', 'second_brain_bridge_thread', 'second_brain_bridge_submit', 'second_brain_bridge_endorse'] as const;
+
+/**
+ * Hint بالعربي: معرّف الوكيل لهذه العملية: --agent=<id> في معاملات التشغيل، أو المتغير SECOND_BRAIN_AGENT.
+ *               يكتبه القائد في إعداد MCP للبرنامج المضيف، فلا يستطيع النموذج تغييره.
+ */
+export function readAgentIdFromProcess(argv: string[] = process.argv, env: NodeJS.ProcessEnv = process.env): string | null {
+  const arg = argv.find((a) => a.startsWith('--agent='));
+  const value = (arg ? arg.slice('--agent='.length) : env.SECOND_BRAIN_AGENT ?? '').trim();
+  return value || null;
+}
+
+let mcpAgentId: string | null = readAgentIdFromProcess();
+
+/**
+ * Hint بالعربي: للاختبارات فقط: محاكاة تشغيل الخادم بمعرّف وكيل.
+ */
+export function setMcpAgentIdForTests(id: string | null): void {
+  mcpAgentId = id;
+}
 
 /**
  * Hint بالعربي: للاختبارات فقط: تصفير البرنامج المتصل.
@@ -101,6 +129,7 @@ export function buildMcpTools(): ToolDefinition[] {
     return n;
   };
 
+  const bridgeLimit = { type: 'integer', minimum: 1, maximum: 100, description: 'أقصى عدد للجولات (افتراضياً 30)' };
   return [
     {
       name: 'second_brain_get_commander_profile',
@@ -314,7 +343,92 @@ export function buildMcpTools(): ToolDefinition[] {
         );
       },
     },
+    // ===================== 4.2.0: جسر الوكلاء =====================
+    {
+      name: 'second_brain_bridge_inbox',
+      title: 'صندوقي في جسر الوكلاء',
+      description: 'خيوطك المفتوحة ومستواك فيها، والجولات التي اعتمدها القائد وموجّهة إليك ولم ترد عليها، وجولاتك التي أرجعها بملاحظة، وما ينتظر توصيتك إن كنت مشرفاً. ابدأ بها إن طلب القائد العمل عبر الجسر. المحتوى معتمد للعمل عليه، والأمر بالتنفيذ يأتي من القائد في المحادثة.',
+      inputSchema: { type: 'object', properties: { threadId: { type: 'string', description: 'خيط واحد (اختياري)' } }, additionalProperties: false },
+      run: (args) => {
+        const { bk, agent } = bridgeForMcp();
+        return JSON.stringify(agentInbox(bk, agent, optionalString(args, 'threadId', 20) ?? null), null, 2);
+      },
+    },
+    {
+      name: 'second_brain_bridge_thread',
+      title: 'خيط في جسر الوكلاء',
+      description: 'الخيط كما تراه: الضوابط السارية بإصدارها، والمستويات (القائد التقني، والمشرف، والمنفّذون)، ونمط الاعتماد، والجولات المعتمدة بالترتيب مع ملاحظات القائد وتوصيات المشرف، وجولاتك أنت بحالاتها.',
+      inputSchema: { type: 'object', properties: { threadId: { type: 'string' }, limit: bridgeLimit }, required: ['threadId'], additionalProperties: false },
+      run: (args) => {
+        const { bk, agent } = bridgeForMcp();
+        const limit = args.limit === undefined ? 30 : readLimit(args);
+        return JSON.stringify(agentThreadView(bk, agent, requiredString(args, 'threadId', 20), limit), null, 2);
+      },
+    },
+    {
+      name: 'second_brain_bridge_submit',
+      title: 'إرسال جولة عبر جسر الوكلاء',
+      description: 'يرسل جولة (خطة، أو ضوابط، أو تقرير تنفيذ، أو مراجعة، أو سؤال، أو جواب) في خيط لك فيه مستوى. لا تصل إلى أحد قبل أن يعتمدها القائد (وفي النمط ب تمرّ أولاً على المشرف). المستلمون افتراضياً حسب المستويات. في التقرير اذكر الفرع والإيداعات في refs. لا تضع أسراراً (تُحذف تلقائياً).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          threadId: { type: 'string' },
+          type: { type: 'string', enum: MESSAGE_TYPES.filter((t) => t !== 'directive') },
+          body: { type: 'string', description: 'نص الجولة (حتى 20000 حرف)' },
+          to: { type: 'array', items: { type: 'string' }, description: 'معرّفات المستلمين من الخيط (اختياري)' },
+          replyTo: { type: 'string', description: 'الجولة التي ترد عليها (مطلوب للجواب)' },
+          refs: {
+            type: 'object',
+            properties: { branch: { type: 'string' }, commits: { type: 'array', items: { type: 'string' } }, files: { type: 'array', items: { type: 'string' } } },
+            additionalProperties: false,
+          },
+        },
+        required: ['threadId', 'type', 'body'],
+        additionalProperties: false,
+      },
+      run: (args) => {
+        const access = checkWriteAccess();
+        if (!access.allowed) throw new Error(`لم تُرسل: ${access.reasonAr}`);
+        const { bk, agent } = bridgeForMcp();
+        const m = submitMessage(bk, agent, { threadId: args.threadId, type: args.type, body: args.body, to: args.to, replyTo: args.replyTo, refs: args.refs });
+        const statusAr = m.status === 'awaiting_endorsement' ? 'تنتظر توصية المشرف ثم موافقة القائد' : 'تنتظر موافقة القائد';
+        return JSON.stringify({ ok: true, id: m.id, seq: m.seq, to: m.to, status: m.status, noteAr: `أُرسلت، و${statusAr}. لا يراها المستلمون قبل الاعتماد.` });
+      },
+    },
+    {
+      name: 'second_brain_bridge_endorse',
+      title: 'توصية المشرف في جسر الوكلاء',
+      description: 'للمشرف في النمط (ب) فقط: توصيتك في جولة منفّذ تنتظرها (approve موافق، أو revise يحتاج تعديلاً، أو reject مرفوض، مع ملاحظة، ونص معدّل مقترح اختياري). التوصية لا تعتمد: تنقل الجولة إلى القائد ومعها حكمك.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          messageId: { type: 'string' },
+          verdict: { type: 'string', enum: [...ENDORSEMENT_VERDICTS] },
+          note: { type: 'string', description: 'مطلوبة مع revise و reject' },
+          suggestedBody: { type: 'string', description: 'نص معدّل تقترحه (اختياري)' },
+        },
+        required: ['messageId', 'verdict'],
+        additionalProperties: false,
+      },
+      run: (args) => {
+        const access = checkWriteAccess();
+        if (!access.allowed) throw new Error(`لم تُحفظ: ${access.reasonAr}`);
+        const { bk, agent } = bridgeForMcp();
+        const m = endorseMessage(bk, agent, { messageId: args.messageId, verdict: args.verdict, note: args.note, suggestedBody: args.suggestedBody });
+        return JSON.stringify({ ok: true, id: m.id, status: m.status, noteAr: 'حُفظت توصيتك، والجولة الآن عند القائد ليقرر.' });
+      },
+    },
   ];
+}
+
+/**
+ * Hint بالعربي: فتح الجسر لخادم MCP (بالنسخة المحلية من مفتاح المعرفة) والتحقق من هوية الوكيل المتصل.
+ */
+function bridgeForMcp(): { bk: Buffer; agent: string } {
+  const kk = readDeviceKnowledgeKey();
+  if (!kk) throw new Error('جسر الوكلاء غير متاح الآن على هذا الجهاز: افتح الخزنة مرة في Second Brain، أو فعّل «المعرفة لأدوات الذكاء والخزنة مقفلة» في بطاقة «🧩 أدوات MCP».');
+  const bk = deriveBridgeKey(kk);
+  return { bk, agent: resolveMcpAgent(bk, mcpAgentId, connectedClient).id };
 }
 
 /**
@@ -368,13 +482,14 @@ export function handleMcpJsonRpcRequest(request: unknown): Record<string, unknow
         capabilities: { tools: { listChanged: true } },
         serverInfo: { name: 'second-brain-mcp', title: 'Second Brain', version: SERVER_VERSION },
         instructions:
-          'ذاكرة Second Brain المشتركة: ابدأ بـ second_brain_get_commander_profile ثم second_brain_get_project_context للمشروع الحالي، وسجّل ملخص عملك وقراراتك في النهاية بـ second_brain_record_shared_memory.',
+          'ذاكرة Second Brain المشتركة: ابدأ بـ second_brain_get_commander_profile ثم second_brain_get_project_context للمشروع الحالي، وسجّل ملخص عملك وقراراتك في النهاية بـ second_brain_record_shared_memory.' +
+          (mcpAgentId ? ` وأنت وكيل في «جسر الوكلاء» بالمعرّف ${mcpAgentId}: إن طلب القائد العمل عبر الجسر فابدأ بـ second_brain_bridge_inbox.` : ''),
       });
     }
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({ tools: buildMcpTools().filter((t) => isMcpToolEnabled(t.name)).map(({ name, title, description, inputSchema }) => ({ name, title, description, inputSchema })) });
+      return ok({ tools: buildMcpTools().filter((t) => isMcpToolEnabled(t.name) && (mcpAgentId || !(BRIDGE_TOOL_NAMES as readonly string[]).includes(t.name))).map(({ name, title, description, inputSchema }) => ({ name, title, description, inputSchema })) });
     case 'resources/list':
       return ok({ resources: [] });
     case 'resources/templates/list':
@@ -387,7 +502,7 @@ export function handleMcpJsonRpcRequest(request: unknown): Record<string, unknow
       const args = params?.arguments;
       const projectId = args && typeof args === 'object' && !Array.isArray(args) ? (args as ToolArgs).projectId : undefined;
       const audit = (result: McpAuditResult): void =>
-        appendMcpAudit({ client: connectedClient.name, clientVersion: connectedClient.version, tool: toolName, projectId, result, durationMs: Date.now() - started });
+        appendMcpAudit({ client: connectedClient.name, clientVersion: connectedClient.version, tool: toolName, agent: mcpAgentId ?? undefined, projectId, result, durationMs: Date.now() - started });
       const tool = buildMcpTools().find((t) => t.name === toolName);
       if (!tool) {
         audit('unknown_tool');

@@ -7,7 +7,7 @@
  *                 ويُقرأ عند كل طلب، فيسري فوراً بلا إعادة تشغيل. وعند تغيّره يرسل الخادم notifications/tools/list_changed
  *                 (3.8.2، ISS-043) فتصل الأداة المعادة إلى المحادثة المفتوحة أيضاً.
  *               - سجل عمليات data/logs/mcp-audit.log (سطر JSON لكل استدعاء): الوقت، والبرنامج المستدعي (من initialize)،
- *                 والأداة، والمشروع، والنتيجة، والمدة. **بلا أي محتوى** (لا المعاملات ولا الرد).
+ *                 والأداة، والمشروع، والنتيجة، والمدة، ومعرّف الوكيل في الجسر (4.2.0). **بلا أي محتوى** (لا المعاملات ولا الرد).
  *                 يُدوَّر 5MB × 3 كبقية السجلات.
  * ============================================================================
  */
@@ -28,6 +28,8 @@ export interface McpAuditEntry {
   client: string;
   clientVersion: string;
   tool: string;
+  /** 4.2.0: معرّف الوكيل من --agent (جسر الوكلاء)، إن وُجد */
+  agent?: string;
   projectId: string | null;
   result: McpAuditResult;
   durationMs: number;
@@ -78,7 +80,7 @@ export function resolveMcpAuditFile(): string {
 /**
  * Hint بالعربي: إضافة سطر إلى سجل العمليات (لا ترمي أبداً). المشروع والبرنامج منقّيان ومقصوصان، ولا محتوى.
  */
-export function appendMcpAudit(entry: { client?: unknown; clientVersion?: unknown; tool: unknown; projectId?: unknown; result: McpAuditResult; durationMs: number }, now: Date = new Date()): void {
+export function appendMcpAudit(entry: { client?: unknown; clientVersion?: unknown; tool: unknown; agent?: unknown; projectId?: unknown; result: McpAuditResult; durationMs: number }, now: Date = new Date()): void {
   try {
     const file = resolveMcpAuditFile();
     ensureDirectoryExists(path.dirname(file));
@@ -88,6 +90,7 @@ export function appendMcpAudit(entry: { client?: unknown; clientVersion?: unknow
       client: clean(entry.client, 80) || 'غير معروف',
       clientVersion: clean(entry.clientVersion, 40),
       tool: clean(entry.tool, 80),
+      ...(entry.agent ? { agent: clean(entry.agent, 40) } : {}),
       projectId: entry.projectId === undefined || entry.projectId === null || entry.projectId === '' ? null : clean(entry.projectId, 200),
       result: entry.result,
       durationMs: Math.max(0, Math.round(entry.durationMs)),

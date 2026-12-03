@@ -1,0 +1,323 @@
+/**
+ * ============================================================================
+ * الملف: src/features/agent-bridge/bridge-types.ts
+ * القسم: Features -> Agent Bridge (جسر الوكلاء، الإصدار 4.2.0 — docs/12 القسم 3.3)
+ * Hint بالعربي: أنواع الجسر والتحقق منها: الوكلاء، والخيوط بمستوياتها ونمط اعتمادها، والضوابط بإصداراتها،
+ *               والجولات بدورة حياتها. كل قيمة تُقرأ من القرص أو تصل من MCP أو من الواجهة تمرّ بالتحقق هنا،
+ *               فلا يُكتب شيء بشكل غير متوقع.
+ * ============================================================================
+ */
+
+/** برامج الوكلاء المعروفة (النموذج ليس وكيلاً: يحتاج برنامجاً يشغّله) */
+export const AGENT_HARNESSES = ['claude-code', 'antigravity', 'claude-code-ollama', 'other'] as const;
+export type AgentHarness = (typeof AGENT_HARNESSES)[number];
+export const HARNESS_LABELS_AR: Record<AgentHarness, string> = {
+  'claude-code': 'Claude Code',
+  antigravity: 'Antigravity',
+  'claude-code-ollama': 'Claude Code على Ollama (ollama launch claude)',
+  other: 'برنامج آخر',
+};
+
+/** صلاحية الوكيل: يكتب كوداً (يصلح منفّذاً) أو يقرأ ويراجع فقط */
+export type AgentCapability = 'write' | 'read';
+
+/** نمطا الاعتماد: (A) كل شيء يمرّ على القائد، (B) المشرف يوصي والقائد يعتمد */
+export type ApprovalMode = 'A' | 'B';
+
+export const MESSAGE_TYPES = ['plan', 'charter', 'report', 'review', 'question', 'answer', 'directive'] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
+export const MESSAGE_TYPE_LABELS_AR: Record<MessageType, string> = {
+  plan: 'خطة',
+  charter: 'ضوابط',
+  report: 'تقرير تنفيذ',
+  review: 'مراجعة',
+  question: 'سؤال',
+  answer: 'جواب',
+  directive: 'توجيه من القائد',
+};
+
+export const MESSAGE_STATUSES = ['awaiting_endorsement', 'pending', 'approved', 'returned'] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+export const MESSAGE_STATUS_LABELS_AR: Record<MessageStatus, string> = {
+  awaiting_endorsement: 'تنتظر توصية المشرف',
+  pending: 'تنتظر موافقة القائد',
+  approved: 'معتمدة',
+  returned: 'أُرجعت بملاحظة',
+};
+
+export const ENDORSEMENT_VERDICTS = ['approve', 'revise', 'reject'] as const;
+export type EndorsementVerdict = (typeof ENDORSEMENT_VERDICTS)[number];
+export const VERDICT_LABELS_AR: Record<EndorsementVerdict, string> = { approve: 'موافق', revise: 'يحتاج تعديلاً', reject: 'مرفوض' };
+
+/** المرسِل «القائد» في التوجيهات (ليس وكيلاً) */
+export const COMMANDER = 'commander';
+
+export const AGENT_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
+export const THREAD_ID = /^T-[a-f0-9]{12}$/;
+export const MESSAGE_ID = /^M-[a-f0-9]{16}$/;
+export const CHARTER_ID = /^C-[a-f0-9]{12}-v[0-9]{1,4}$/;
+const COMMIT = /^[a-f0-9]{7,40}$/;
+const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+
+export const LIMITS = {
+  body: 20000,
+  note: 4000,
+  title: 200,
+  name: 60,
+  model: 80,
+  device: 60,
+  client: 80,
+  executors: 8,
+  commits: 50,
+  files: 100,
+  unapprovedPerThread: 20,
+} as const;
+
+export interface AgentRecord {
+  id: string;
+  nameAr: string;
+  harness: AgentHarness;
+  model: string;
+  device: string;
+  capability: AgentCapability;
+  /** اسم البرنامج كما يرسله في clientInfo عند initialize. فارغ = لم يُحدَّد بعد، فتُرفض أدوات الجسر له */
+  expectedClient: string;
+  enabled: boolean;
+  /** آخر برنامج ظهر بهذا المعرّف (لاعتماد اسمه من الواجهة) */
+  lastSeen: { client: string; version: string; at: string; accepted: boolean } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ThreadRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  lead: string;
+  supervisor: string | null;
+  executors: string[];
+  mode: ApprovalMode;
+  status: 'open' | 'closed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CharterRecord {
+  id: string;
+  threadId: string;
+  version: number;
+  body: string;
+  /** الجولة التي أنتجتها (null إن كتبها القائد في الواجهة) */
+  sourceMessageId: string | null;
+  createdAt: string;
+}
+
+export interface MessageRefs {
+  branch?: string;
+  commits: string[];
+  files: string[];
+}
+
+export interface Endorsement {
+  by: string;
+  verdict: EndorsementVerdict;
+  note: string;
+  suggestedBody: string | null;
+  at: string;
+}
+
+export interface MessageRecord {
+  id: string;
+  threadId: string;
+  seq: number;
+  type: MessageType;
+  from: string;
+  to: string[];
+  replyTo: string | null;
+  body: string;
+  /** النص قبل تعديل القائد (null إن لم يُعدَّل) */
+  originalBody: string | null;
+  /** SHA-256 للنص المعتمد (null قبل الاعتماد) */
+  bodyHash: string | null;
+  refs: MessageRefs;
+  charterVersion: number;
+  status: MessageStatus;
+  endorsement: Endorsement | null;
+  commanderNote: string;
+  decidedAt: string | null;
+  /** وقت قراءة كل مستلم (وللمرسِل: قراءته لإرجاع جولته) */
+  readBy: Record<string, string>;
+  /** وقت رد كل مستلم (جولة بـ replyTo) */
+  answeredBy: Record<string, string>;
+  createdAt: string;
+}
+
+// ===================== أدوات التحقق =====================
+
+function obj(v: unknown, what: string): Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${what} غير صالح.`);
+  return v as Record<string, unknown>;
+}
+
+/** نص بحد أقصى. required: لا يقبل الفارغ */
+export function text(v: unknown, what: string, max: number, required = false): string {
+  if (v === undefined || v === null) v = '';
+  if (typeof v !== 'string') throw new Error(`${what} يجب أن يكون نصاً.`);
+  // محارف التحكم تُحذف عدا السطر الجديد والجدولة
+  const clean = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/\r\n/g, '\n');
+  if (clean.length > max) throw new Error(`${what} أطول من ${max} حرفاً.`);
+  if (required && !clean.trim()) throw new Error(`${what} مطلوب.`);
+  return clean;
+}
+
+function iso(v: unknown, what: string): string {
+  if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) throw new Error(`${what}: تاريخ غير صالح.`);
+  return v;
+}
+
+function oneOf<T extends string>(v: unknown, list: readonly T[], what: string): T {
+  if (typeof v !== 'string' || !(list as readonly string[]).includes(v)) throw new Error(`${what} يجب أن يكون أحد: ${list.join('، ')}.`);
+  return v as T;
+}
+
+export function agentId(v: unknown, what = 'معرّف الوكيل'): string {
+  if (typeof v !== 'string' || !AGENT_ID.test(v)) throw new Error(`${what} غير صالح (حروف إنجليزية صغيرة وأرقام وشرطة، من 2 إلى 40).`);
+  return v;
+}
+
+function stamps(v: unknown, what: string): Record<string, string> {
+  const o = v === undefined ? {} : obj(v, what);
+  const out: Record<string, string> = {};
+  for (const [k, t] of Object.entries(o)) {
+    if (k !== COMMANDER) agentId(k);
+    out[k] = iso(t, what);
+  }
+  return out;
+}
+
+export function validateAgent(v: unknown): AgentRecord {
+  const o = obj(v, 'الوكيل');
+  const lastSeen = o.lastSeen === null || o.lastSeen === undefined ? null : obj(o.lastSeen, 'آخر ظهور');
+  return {
+    id: agentId(o.id),
+    nameAr: text(o.nameAr, 'اسم الوكيل', LIMITS.name, true),
+    harness: oneOf(o.harness, AGENT_HARNESSES, 'البرنامج'),
+    model: text(o.model, 'النموذج', LIMITS.model),
+    device: text(o.device, 'الجهاز', LIMITS.device),
+    capability: oneOf(o.capability, ['write', 'read'] as const, 'الصلاحية'),
+    expectedClient: text(o.expectedClient, 'اسم البرنامج المتوقع', LIMITS.client).trim(),
+    enabled: o.enabled !== false,
+    lastSeen: lastSeen
+      ? { client: text(lastSeen.client, 'البرنامج', LIMITS.client), version: text(lastSeen.version, 'الإصدار', LIMITS.client), at: iso(lastSeen.at, 'آخر ظهور'), accepted: lastSeen.accepted === true }
+      : null,
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+    updatedAt: iso(o.updatedAt, 'التحديث'),
+  };
+}
+
+export function validateThread(v: unknown): ThreadRecord {
+  const o = obj(v, 'الخيط');
+  if (typeof o.id !== 'string' || !THREAD_ID.test(o.id)) throw new Error('معرّف الخيط غير صالح.');
+  if (!Array.isArray(o.executors) || o.executors.length < 1 || o.executors.length > LIMITS.executors) throw new Error(`المنفّذون: من 1 إلى ${LIMITS.executors}.`);
+  const executors = [...new Set(o.executors.map((e) => agentId(e, 'معرّف المنفّذ')))];
+  const supervisor = o.supervisor === null || o.supervisor === undefined || o.supervisor === '' ? null : agentId(o.supervisor, 'معرّف المشرف');
+  if (supervisor && executors.includes(supervisor)) throw new Error('المنفّذ لا يكون مشرفاً على نفسه.');
+  const mode = oneOf(o.mode, ['A', 'B'] as const, 'نمط الاعتماد');
+  if (mode === 'B' && !supervisor) throw new Error('النمط (ب) يتطلب مشرفاً في الخيط.');
+  return {
+    id: o.id,
+    projectId: text(o.projectId, 'المشروع', 200, true),
+    title: text(o.title, 'عنوان الخيط', LIMITS.title, true),
+    lead: agentId(o.lead, 'معرّف القائد التقني'),
+    supervisor,
+    executors,
+    mode,
+    status: oneOf(o.status, ['open', 'closed'] as const, 'حالة الخيط'),
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+    updatedAt: iso(o.updatedAt, 'التحديث'),
+  };
+}
+
+export function validateCharter(v: unknown): CharterRecord {
+  const o = obj(v, 'الضوابط');
+  if (typeof o.id !== 'string' || !CHARTER_ID.test(o.id)) throw new Error('معرّف الضوابط غير صالح.');
+  if (typeof o.threadId !== 'string' || !THREAD_ID.test(o.threadId)) throw new Error('خيط الضوابط غير صالح.');
+  if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new Error('إصدار الضوابط غير صالح.');
+  if (o.id !== charterIdFor(o.threadId, o.version as number)) throw new Error('معرّف الضوابط لا يطابق خيطها وإصدارها.');
+  const src = o.sourceMessageId === null || o.sourceMessageId === undefined ? null : o.sourceMessageId;
+  if (src !== null && (typeof src !== 'string' || !MESSAGE_ID.test(src))) throw new Error('جولة الضوابط غير صالحة.');
+  return { id: o.id, threadId: o.threadId, version: o.version as number, body: text(o.body, 'نص الضوابط', LIMITS.body, true), sourceMessageId: src as string | null, createdAt: iso(o.createdAt, 'الإنشاء') };
+}
+
+export function validateRefs(v: unknown): MessageRefs {
+  if (v === undefined || v === null) return { commits: [], files: [] };
+  const o = obj(v, 'المراجع');
+  const out: MessageRefs = { commits: [], files: [] };
+  if (o.branch !== undefined && o.branch !== null && o.branch !== '') {
+    if (typeof o.branch !== 'string' || !BRANCH.test(o.branch) || o.branch.includes('..')) throw new Error('اسم الفرع غير صالح.');
+    out.branch = o.branch;
+  }
+  if (o.commits !== undefined) {
+    if (!Array.isArray(o.commits) || o.commits.length > LIMITS.commits) throw new Error(`الإيداعات: قائمة حتى ${LIMITS.commits}.`);
+    out.commits = o.commits.map((c) => {
+      if (typeof c !== 'string' || !COMMIT.test(c)) throw new Error('معرّف إيداع غير صالح (hex من 7 إلى 40).');
+      return c;
+    });
+  }
+  if (o.files !== undefined) {
+    if (!Array.isArray(o.files) || o.files.length > LIMITS.files) throw new Error(`الملفات: قائمة حتى ${LIMITS.files}.`);
+    out.files = o.files.map((f) => {
+      if (typeof f !== 'string' || !f || f.length > 300 || f.startsWith('/') || /^[A-Za-z]:/.test(f) || f.split(/[\\/]/).includes('..')) throw new Error('مسار ملف غير صالح (نسبي داخل المشروع).');
+      return f.replace(/\\/g, '/');
+    });
+  }
+  return out;
+}
+
+export function validateMessage(v: unknown): MessageRecord {
+  const o = obj(v, 'الجولة');
+  if (typeof o.id !== 'string' || !MESSAGE_ID.test(o.id)) throw new Error('معرّف الجولة غير صالح.');
+  if (typeof o.threadId !== 'string' || !THREAD_ID.test(o.threadId)) throw new Error('خيط الجولة غير صالح.');
+  if (!Number.isInteger(o.seq) || (o.seq as number) < 1) throw new Error('رقم الجولة غير صالح.');
+  const from = o.from === COMMANDER ? COMMANDER : agentId(o.from, 'المرسِل');
+  if (!Array.isArray(o.to) || o.to.length < 1 || o.to.length > LIMITS.executors + 2) throw new Error('المستلمون غير صالحين.');
+  const replyTo = o.replyTo === null || o.replyTo === undefined ? null : o.replyTo;
+  if (replyTo !== null && (typeof replyTo !== 'string' || !MESSAGE_ID.test(replyTo))) throw new Error('الجولة المردود عليها غير صالحة.');
+  const e = o.endorsement === null || o.endorsement === undefined ? null : obj(o.endorsement, 'التوصية');
+  const bodyHash = o.bodyHash === null || o.bodyHash === undefined ? null : o.bodyHash;
+  if (bodyHash !== null && (typeof bodyHash !== 'string' || !/^[a-f0-9]{64}$/.test(bodyHash))) throw new Error('بصمة النص غير صالحة.');
+  if (!Number.isInteger(o.charterVersion) || (o.charterVersion as number) < 0) throw new Error('إصدار الضوابط غير صالح.');
+  return {
+    id: o.id,
+    threadId: o.threadId,
+    seq: o.seq as number,
+    type: oneOf(o.type, MESSAGE_TYPES, 'نوع الجولة'),
+    from,
+    to: [...new Set(o.to.map((t) => agentId(t, 'المستلم')))],
+    replyTo: replyTo as string | null,
+    body: text(o.body, 'نص الجولة', LIMITS.body, true),
+    originalBody: o.originalBody === null || o.originalBody === undefined ? null : text(o.originalBody, 'النص الأصلي', LIMITS.body),
+    bodyHash: bodyHash as string | null,
+    refs: validateRefs(o.refs),
+    charterVersion: o.charterVersion as number,
+    status: oneOf(o.status, MESSAGE_STATUSES, 'حالة الجولة'),
+    endorsement: e
+      ? {
+          by: agentId(e.by, 'المشرف'),
+          verdict: oneOf(e.verdict, ENDORSEMENT_VERDICTS, 'حكم المشرف'),
+          note: text(e.note, 'ملاحظة المشرف', LIMITS.note),
+          suggestedBody: e.suggestedBody === null || e.suggestedBody === undefined ? null : text(e.suggestedBody, 'النص المقترح', LIMITS.body),
+          at: iso(e.at, 'وقت التوصية'),
+        }
+      : null,
+    commanderNote: text(o.commanderNote, 'ملاحظة القائد', LIMITS.note),
+    decidedAt: o.decidedAt === null || o.decidedAt === undefined ? null : iso(o.decidedAt, 'وقت القرار'),
+    readBy: stamps(o.readBy, 'القراءة'),
+    answeredBy: stamps(o.answeredBy, 'الرد'),
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+  };
+}
+
+export function charterIdFor(threadId: string, version: number): string {
+  return `C-${threadId.slice(2)}-v${version}`;
+}

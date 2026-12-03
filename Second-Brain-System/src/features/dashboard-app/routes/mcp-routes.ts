@@ -23,7 +23,7 @@ export function getMcpRoutes(): RouteDefinition[] {
       commanderOnly: true,
       handler: ({ res }) => {
         sendJson(res, 200, {
-          tools: buildMcpTools().map((t) => ({ name: t.name, title: t.title, enabled: isMcpToolEnabled(t.name), writes: t.name === 'second_brain_record_shared_memory' })),
+          tools: buildMcpTools().map((t) => ({ name: t.name, title: t.title, enabled: isMcpToolEnabled(t.name), writes: ['second_brain_record_shared_memory', 'second_brain_bridge_submit', 'second_brain_bridge_endorse'].includes(t.name) })),
           audit: readMcpAudit(100),
         });
       },

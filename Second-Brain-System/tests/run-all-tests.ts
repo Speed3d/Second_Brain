@@ -47,6 +47,7 @@ import { runKnowledgeExtractionTests } from './32-knowledge-extraction.test.ts';
 import { runKnowledgeObsidianExportTests } from './33-knowledge-obsidian-export.test.ts';
 import { runKnowledgeAssistantTests } from './34-knowledge-assistant.test.ts';
 import { runKnowledgeUiTests } from './35-knowledge-ui.test.ts';
+import { runAgentBridgeTests } from './36-agent-bridge.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -232,6 +233,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '35. اختبارات واجهة المعرفة (التصفية وتفاصيل العقدة والخط الزمني وسجل القرارات، ورسم القوى على 1500 عقدة بلا متصفح، والمسارات للقائد وحده، والصفحة)',
       file: 'tests/35-knowledge-ui.test.ts',
       runner: runKnowledgeUiTests,
+    },
+    {
+      name: '36. اختبارات جسر الوكلاء (الوكلاء والخيوط، والنمط أ والنمط ب والتبديل بينهما، والقواعد، والهوية من --agent مع مطابقة البرنامج و MCP بلا أداة اعتماد، والتشفير والنسخ، والمسارات للقائد وحده)',
+      file: 'tests/36-agent-bridge.test.ts',
+      runner: runAgentBridgeTests,
     },
   ];
 

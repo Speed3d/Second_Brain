@@ -435,3 +435,19 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
   #knowledgeCanvas { height: 400px; }
   .knowledge-detail { max-height: none; }
 }
+
+/* ===================== 4.2.0: جسر الوكلاء ===================== */
+.nav-btn .badge { margin-inline-start: auto; padding: 0 7px; }
+#bridgeBody > .card + .card, #bridgeBody > .row + .card { margin-top: 14px; }
+.bridge-form { margin-top: 10px; }
+.bridge-form .chips { margin-inline-start: 0; margin-top: 4px; }
+#bridgeBody label.chip { flex-direction: row; align-items: center; gap: 4px; color: var(--text); cursor: pointer; }
+#bridgeBody .list-item textarea { width: 100%; margin-top: 8px; font-family: inherit; }
+#bridgeBody .list-item input[type=text] { width: 100%; margin-top: 6px; }
+#bridgeBody .list-item.is-selected { border-color: var(--cyan); }
+#bridgeBody details > summary { cursor: pointer; margin-top: 10px; }
+.bridge-endorse { border-inline-start: 3px solid var(--amber); padding: 4px 10px; margin: 8px 0; }
+.bridge-body { background: var(--panel); border-radius: var(--radius-sm); padding: 8px; max-height: 360px; overflow: auto; }
+#bridgeBody .badge { margin-inline-start: 6px; }
+#bridgeBody .badge:first-child { margin-inline-start: 0; }
+#bridgeBody strong + .small, #bridgeBody bdi { margin-inline-start: 4px; }

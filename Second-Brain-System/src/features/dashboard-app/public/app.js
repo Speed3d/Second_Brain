@@ -196,6 +196,7 @@
     if (view === 'sync') loadSync();
     if (view === 'memory') loadKnowledge();
     if (view === 'knowledge') loadKnowledgeView();
+    if (view === 'bridge') loadBridgeView();
   }
 
   // ===================== المزامنة (2.0: الكتابة من كل الأجهزة) =====================
@@ -793,6 +794,8 @@
     if (before !== after) {
       loadState();
       if (state.view === 'knowledge') loadKnowledgeView();
+      if (state.view === 'bridge') loadBridgeView();
+      else loadBridgeBadge();
     }
     state.autoLockAt = state.vault.unlocked ? Date.now() + (state.vault.secondsUntilAutoLock || 0) * 1000 : null;
     renderVaultChrome();
@@ -1280,6 +1283,46 @@
     );
   }
 
+  // ===================== 4.2.0: لوحة «🌉 جسر الوكلاء» =====================
+  const bridge = { view: null };
+
+  function setBridgeBadge(count) {
+    const b = $('#bridgeNavBadge');
+    if (!b) return;
+    b.textContent = String(count || 0);
+    b.hidden = !count;
+  }
+
+  /** شارة الشريط الجانبي: عدد ما ينتظر موافقة القائد */
+  async function loadBridgeBadge() {
+    if (!isCommander()) return setBridgeBadge(0);
+    try {
+      setBridgeBadge((await api('/api/bridge/state')).pendingCount);
+    } catch (e) {
+      setBridgeBadge(0);
+    }
+  }
+
+  async function loadBridgeView() {
+    const ok = isCommander();
+    showWhen($('#bridgeBody'), ok);
+    showWhen($('#bridgeLockedNote'), !ok);
+    if (!ok) {
+      if (bridge.view) bridge.view.clear();
+      setBridgeBadge(0);
+      return;
+    }
+    if (!bridge.view && window.SBBridgeView) {
+      bridge.view = window.SBBridgeView.create($('#bridgeBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr, onState: (d) => setBridgeBadge(d.pendingCount) });
+    }
+    if (!bridge.view) return;
+    try {
+      await bridge.view.load();
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
+  }
+
   // ===================== 4.1.0: لوحة «🧠 المعرفة» (المخطط والخط الزمني) =====================
   const kv = { graph: null, data: null, selected: null, pendingFocus: null, pendingMarks: null, fitTimer: null };
 
@@ -1606,7 +1649,7 @@
         });
         return el('label', {
           className: 'check list-item',
-          children: [input, el('span', { children: [el('strong', { text: t.title }), el('bdi', { className: 'mono muted small', text: ' ' + t.name, attrs: { dir: 'ltr' } }), t.writes ? el('span', { className: 'badge warn', text: 'تكتب في الذاكرة' }) : null] })],
+          children: [input, el('span', { children: [el('strong', { text: t.title }), el('bdi', { className: 'mono muted small', text: ' ' + t.name, attrs: { dir: 'ltr' } }), t.writes ? el('span', { className: 'badge warn', text: t.name.indexOf('_bridge_') >= 0 ? 'تكتب في الجسر' : 'تكتب في الذاكرة' }) : null] })],
         });
       })
     );
