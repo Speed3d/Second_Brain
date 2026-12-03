@@ -9,6 +9,8 @@
  *                 (A) كل جولة تذهب إلى القائد، (B) جولات المنفّذين تمرّ أولاً على المشرف فيوصي، ثم تذهب إلى القائد.
  *               - الاعتماد والإرجاع والتوجيه للقائد وحده (من الواجهة بجلسته). لا دالة هنا تعتمد نيابة عن وكيل.
  *               - النص يُنقّى من الأسرار عند الاستلام، ويُجمَّد ببصمة SHA-256 عند الاعتماد، وتعديل القائد يُحفظ ظاهراً.
+ *               - 4.2.2 (كشفها Antigravity عبر الجسر): التوصية لا تصل إلى المنفّذ قبل قرار القائد (ISS-057)،
+ *                 و«رُدّ عليها» عند اعتماد الرد لا إرساله (ISS-058)، والخيط المغلق لا يقبل قراراً ولا توجيهاً (ISS-059).
  * ============================================================================
  */
 
@@ -223,7 +225,9 @@ function writeCharterVersion(bk: Buffer, threadId: string, body: string, sourceM
  * Hint بالعربي: القائد يكتب إصداراً جديداً من الضوابط مباشرة من الواجهة.
  */
 export function writeCharterByCommander(bk: Buffer, threadId: string, body: unknown, dir: string = resolveBridgeDir(), now: Date = new Date()): CharterRecord {
-  if (!readBridge(bk, dir).threads.has(threadId)) throw new BridgeError('الخيط غير موجود.');
+  const t = readBridge(bk, dir).threads.get(threadId);
+  if (!t) throw new BridgeError('الخيط غير موجود.');
+  assertOpen(t);
   return writeCharterVersion(bk, threadId, clean(writeOrThrow(() => text(body, 'نص الضوابط', LIMITS.body, true))), null, dir, now);
 }
 
@@ -334,8 +338,13 @@ export function submitMessage(bk: Buffer, from: string, input: SubmitInput, dir:
     answeredBy: {},
     createdAt: nowIso(now),
   }, dir);
-  if (replyTo) writeBridgeRecord(bk, 'message', { ...replyTo, answeredBy: { ...replyTo.answeredBy, [from]: nowIso(now) } }, dir);
+  // ISS-058: «رُدّ عليها» تُسجَّل عند اعتماد الرد (approveMessage)، لا عند إرساله
   return msg;
+}
+
+/** ISS-059: الخيط المغلق لا يقبل توصية ولا اعتماداً ولا توجيهاً ولا ضوابط (والإرجاع مسموح للتنظيف) */
+function assertOpen(t: ThreadRecord): void {
+  if (t.status !== 'open') throw new BridgeError('الخيط مغلق. أعد فتحه أولاً.');
 }
 
 function threadForAgent(data: BridgeData, agent: string, threadId: unknown): ThreadRecord {
@@ -361,6 +370,7 @@ export function endorseMessage(
   const t = m ? data.threads.get(m.threadId) : undefined;
   if (!m || !t) throw new BridgeError('الجولة غير موجودة.');
   if (t.supervisor !== agent) throw new BridgeError('التوصية لمشرف هذا الخيط وحده.');
+  assertOpen(t);
   if (t.mode !== 'B') throw new BridgeError('التوصية في النمط (ب) فقط، وهذا الخيط في النمط (أ).');
   if (m.from === agent) throw new BridgeError('لا توصي على جولتك.');
   if (m.status !== 'awaiting_endorsement') throw new BridgeError('هذه الجولة لا تنتظر توصية (قرر فيها القائد أو أوصيتَ من قبل).');
@@ -390,6 +400,8 @@ export function approveMessage(
   const m = data.messages.get(id);
   if (!m) throw new BridgeError('الجولة غير موجودة.');
   if (m.status !== 'pending' && m.status !== 'awaiting_endorsement') throw new BridgeError(m.status === 'approved' ? 'اعتُمدت هذه الجولة من قبل، ونصها مجمّد.' : 'أُرجعت هذه الجولة من قبل.');
+  const thread = data.threads.get(m.threadId);
+  if (thread) assertOpen(thread);
   let body = m.body;
   if (opts.useSuggested) {
     if (!m.endorsement?.suggestedBody) throw new BridgeError('لا نص مقترحاً من المشرف.');
@@ -408,6 +420,9 @@ export function approveMessage(
     decidedAt: nowIso(now),
   }, dir);
   if (approved.type === 'charter') writeCharterVersion(bk, approved.threadId, approved.body, approved.id, dir, now);
+  // ISS-058: الجولة المردود عليها تُعلَّم «رُدّ عليها» الآن فقط، فإن أُرجع الرد بقيت في صندوق صاحبه
+  const original = approved.replyTo ? data.messages.get(approved.replyTo) : undefined;
+  if (original && approved.from !== COMMANDER) writeBridgeRecord(bk, 'message', { ...original, answeredBy: { ...original.answeredBy, [approved.from]: nowIso(now) } }, dir);
   return approved;
 }
 
@@ -430,6 +445,7 @@ export function sendDirective(bk: Buffer, threadId: unknown, to: unknown, body: 
   if (typeof threadId !== 'string' || !THREAD_ID.test(threadId)) throw new BridgeError('معرّف الخيط غير صالح.');
   const t = data.threads.get(threadId);
   if (!t) throw new BridgeError('الخيط غير موجود.');
+  assertOpen(t);
   if (!Array.isArray(to) || !to.length) throw new BridgeError('اختر مستلماً واحداً على الأقل.');
   const m = members(t);
   const list = [...new Set(to.map((x) => writeOrThrow(() => agentId(x, 'المستلم'))))];
@@ -482,7 +498,8 @@ export function messageForAgent(data: BridgeData, m: MessageRecord): Record<stri
     ...(m.replyTo ? { replyTo: m.replyTo } : {}),
     ...(m.status === 'approved' ? { approvedByCommanderAt: m.decidedAt, editedByCommander: m.originalBody !== null, bodyHash: m.bodyHash } : {}),
     ...(m.commanderNote ? { commanderNote: m.commanderNote } : {}),
-    ...(m.endorsement ? { supervisorEndorsement: { by: m.endorsement.by, verdict: m.endorsement.verdict, note: m.endorsement.note } } : {}),
+    // ISS-057: توصية المشرف للقائد وحده حتى يقرر، فلا تصل إلى المنفّذ قبل الاعتماد أو الإرجاع
+    ...(m.endorsement && (m.status === 'approved' || m.status === 'returned') ? { supervisorEndorsement: { by: m.endorsement.by, verdict: m.endorsement.verdict, note: m.endorsement.note } } : {}),
     charterVersion: m.charterVersion,
     ...(m.refs.branch || m.refs.commits.length || m.refs.files.length ? { refs: m.refs } : {}),
     body: m.body,

@@ -118,20 +118,28 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     assert.ok(readBridge(bk, dir).messages.get(plan.id)!.readBy.anti, 'القراءة تُسجَّل تلقائياً');
     const report = submitMessage(bk, 'anti', { threadId: tA.id, type: 'report', body: 'نُفّذ.', replyTo: plan.id, refs: { branch: 'feature/store', commits: ['abc1234'], files: ['src/a.ts'] } }, dir, tick(5));
     assert.deepEqual(report.to, ['claude'], 'التقرير إلى القائد التقني بلا مشرف');
-    assert.ok(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, 'الرد يُسجَّل تلقائياً');
-    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 0, 'ما رُدّ عليه يخرج من الصندوق');
+    // ISS-058 (كشفه Antigravity عبر الجسر): «رُدّ عليها» عند اعتماد الرد لا عند إرساله
+    assert.equal(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, undefined, 'الرد المنتظر لا يعلّم الجولة «رُدّ عليها»');
+    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 1, 'فتبقى في الصندوق حتى يُعتمد الرد');
     returnMessage(bk, report.id, 'أضف اختبار الانحدار.', dir, tick(6));
+    assert.equal(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, undefined, 'والرد المُرجَع لا يعلّمها');
     assert.equal((agentInbox(bk, 'claude', null, dir) as Inbox).approvedForYou.length, 0, 'المُرجَعة لا تصل إلى المستلم');
     inbox = agentInbox(bk, 'anti', null, dir) as Inbox;
     assert.equal(inbox.returnedToYou[0].commanderNote, 'أضف اختبار الانحدار.', 'وتعود إلى مرسلها بالملاحظة');
+    assert.equal(inbox.approvedForYou.length, 1, 'ولا تضيع الخطة على المنفّذ بعد الإرجاع');
     assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).returnedToYou.length, 0, 'مرة واحدة');
+    assert.equal((agentThreadView(bk, 'anti', tA.id, 30, dir) as { messages: Array<{ id: string; commanderNote?: string }> }).messages.find((m) => m.id === report.id)?.commanderNote, 'أضف اختبار الانحدار.', 'وتبقى في عرض الخيط لمرسلها بملاحظتها');
     assert.throws(() => returnMessage(bk, report.id, 'ثانية', dir), /لم يُقرَّر فيها/);
+    const report2 = submitMessage(bk, 'anti', { threadId: tA.id, type: 'report', body: 'نُفّذ مع اختبار الانحدار.', replyTo: plan.id }, dir, tick(6));
+    approveMessage(bk, report2.id, {}, dir, tick(6));
+    assert.ok(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, 'اعتماد الرد يعلّمها «رُدّ عليها»');
+    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 0, 'فتخرج من الصندوق');
     const ch = submitMessage(bk, 'claude', { threadId: tA.id, type: 'charter', body: 'القاعدة 2: لا حزم خارجية.' }, dir, tick(7));
     approveMessage(bk, ch.id, {}, dir, tick(8));
     assert.equal((agentThreadView(bk, 'anti', tA.id, 30, dir) as { charter: { version: number; body: string } }).charter.version, 2, 'الضوابط المعتمدة تصبح v2');
     writeCharterByCommander(bk, tA.id, 'القاعدة 3 من القائد.', dir, tick(9));
     assert.equal(submitMessage(bk, 'claude', { threadId: tA.id, type: 'plan', body: 'خطة 2' }, dir, tick(10)).charterVersion, 3);
-    passedChecks.push('اختبار النمط (أ) (الجولة تنتظر القائد ولا يراها المستلم، والاعتماد بتعديل يحفظ الأصل والبصمة ويجمّد النص، والقراءة والرد تلقائيان، والمُرجَعة لمرسلها وحده مرة واحدة بالملاحظة، والضوابط بإصدارات من الجولة ومن القائد) بنجاح.');
+    passedChecks.push('اختبار النمط (أ) (الجولة تنتظر القائد ولا يراها المستلم، والاعتماد بتعديل يحفظ الأصل والبصمة ويجمّد النص، والقراءة تلقائية، و«رُدّ عليها» عند اعتماد الرد لا إرساله فلا تضيع الخطة بعد الإرجاع ISS-058، والمُرجَعة لمرسلها وحده مرة واحدة بالملاحظة، والضوابط بإصدارات من الجولة ومن القائد) بنجاح.');
 
     // ===================== 3. النمط (ب) =====================
     const tB = createThread(bk, { projectId: 'proj-b', title: 'خيط النمط ب', lead: 'claude', supervisor: 'claude', executors: ['anti', 'qwen'], mode: 'B' }, dir, T0);
@@ -151,10 +159,16 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     assert.equal(e1.status, 'pending', 'التوصية تنقلها إلى القائد');
     assert.equal(e1.endorsement?.verdict, 'revise');
     assert.notEqual(e1.status, 'approved', 'التوصية لا تعتمد');
+    // ISS-057 (كشفه Antigravity عبر الجسر): التوصية لا تصل إلى المنفّذ قبل قرار القائد
+    const ownBefore = (agentThreadView(bk, 'anti', tB.id, 30, dir) as { messages: Array<{ id: string; supervisorEndorsement?: unknown }> }).messages.find((m) => m.id === r1.id);
+    assert.ok(ownBefore, 'المنفّذ يرى جولته بحالتها');
+    assert.equal(ownBefore!.supervisorEndorsement, undefined, 'لكن بلا توصية المشرف قبل قرار القائد');
+    assert.ok(!JSON.stringify(agentInbox(bk, 'anti', tB.id, dir)).includes('أضف التحقق'), 'ولا ملاحظة المشرف في صندوقه');
     assert.throws(() => endorseMessage(bk, 'claude', { messageId: r1.id, verdict: 'approve' }, dir), /لا تنتظر توصية/, 'لا توصية مرتين');
     const a1 = approveMessage(bk, r1.id, { useSuggested: true }, dir, tick(14));
     assert.equal(a1.body, 'تقرير المنفّذ مع التحقق');
     assert.equal(a1.originalBody, 'تقرير المنفّذ', 'تطبيق نص المشرف يحفظ الأصل');
+    assert.equal((agentThreadView(bk, 'anti', tB.id, 30, dir) as { messages: Array<{ id: string; supervisorEndorsement?: { verdict: string } }> }).messages.find((m) => m.id === r1.id)!.supervisorEndorsement?.verdict, 'revise', 'وبعد قرار القائد تظهر التوصية');
     const r2 = submitMessage(bk, 'qwen', { threadId: tB.id, type: 'report', body: 'تقرير 2' }, dir, tick(15));
     assert.equal(approveMessage(bk, r2.id, {}, dir, tick(16)).status, 'approved', 'القائد يعتمد بلا انتظار التوصية');
     const r3 = submitMessage(bk, 'anti', { threadId: tB.id, type: 'question', body: 'سؤال' }, dir, tick(17));
@@ -172,7 +186,7 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     const noSup = updateThread(bk, tB.id, { supervisor: null }, dir, tick(22));
     assert.equal(noSup.mode, 'A', 'إزالة المشرف تعيد النمط (أ)');
     assert.equal(readBridge(bk, dir).messages.get(r5.id)!.status, 'pending', 'وما ينتظره ينتقل إلى القائد');
-    passedChecks.push('اختبار النمط (ب) (جولة المنفّذ إلى المشرف وحده، والتوصية بحكمها وملاحظتها تنقلها إلى القائد ولا تعتمد، ولا توصية من غير المشرف ولا على جولته ولا مرتين، وتطبيق نص المشرف يحفظ الأصل، والاعتماد بلا توصية، والتبديل بين النمطين وإزالة المشرف) بنجاح.');
+    passedChecks.push('اختبار النمط (ب) (جولة المنفّذ إلى المشرف وحده، والتوصية لا تصل إلى المنفّذ قبل قرار القائد ISS-057، والتوصية بحكمها وملاحظتها تنقلها إلى القائد ولا تعتمد، ولا توصية من غير المشرف ولا على جولته ولا مرتين، وتطبيق نص المشرف يحفظ الأصل، والاعتماد بلا توصية، والتبديل بين النمطين وإزالة المشرف) بنجاح.');
 
     // ===================== 4. القواعد =====================
     assert.throws(() => submitMessage(bk, 'claude', { threadId: tA.id, type: 'report', body: 'x' }, dir), /من المنفّذين فقط/);
@@ -197,9 +211,20 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     assert.equal(dirv.from, 'commander');
     assert.ok((agentInbox(bk, 'anti', tA.id, dir) as Inbox).approvedForYou.some((m) => m.id === dirv.id), 'التوجيه يصل فوراً');
     assert.throws(() => sendDirective(bk, tA.id, ['qwen'], 'x', dir), /ليس في هذا الخيط/);
+    const beforeClose = submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'سؤال قبل الإغلاق' }, dir, tick(61));
+    const beforeClose2 = submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'سؤال ثانٍ قبل الإغلاق' }, dir, tick(61));
     updateThread(bk, tA.id, { status: 'closed' }, dir, tick(61));
     assert.throws(() => submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'x' }, dir), /مغلق/);
-    passedChecks.push('اختبار قواعد الجسر (من يرسل التقرير والضوابط، والتوجيه للقائد وحده، والجواب يحتاج replyTo، والمستلمون من الخيط لا النفس، ومن ليس في الخيط، والمراجع والمسارات، والطول، وحذف الأسرار، وحد 20 جولة، والتوجيه معتمد فوراً، والخيط المغلق) بنجاح.');
+    // ISS-059 (كشفه Antigravity عبر الجسر): الخيط المغلق لا يقبل اعتماداً ولا توجيهاً ولا ضوابط، والإرجاع مسموح
+    assert.throws(() => approveMessage(bk, beforeClose.id, {}, dir), /مغلق/, 'لا اعتماد في خيط مغلق');
+    assert.throws(() => sendDirective(bk, tA.id, ['anti'], 'x', dir), /مغلق/, 'ولا توجيه');
+    assert.throws(() => writeCharterByCommander(bk, tA.id, 'x', dir), /مغلق/, 'ولا ضوابط');
+    assert.equal(returnMessage(bk, beforeClose2.id, 'أُغلق الخيط', dir).status, 'returned', 'والإرجاع مسموح للتنظيف');
+    const tBc = createThread(bk, { projectId: 'proj-b', title: 'مغلق ب', lead: 'claude', supervisor: 'claude', executors: ['anti'], mode: 'B' }, dir, T0);
+    const awaitClosed = submitMessage(bk, 'anti', { threadId: tBc.id, type: 'report', body: 'تقرير' }, dir);
+    updateThread(bk, tBc.id, { status: 'closed' }, dir);
+    assert.throws(() => endorseMessage(bk, 'claude', { messageId: awaitClosed.id, verdict: 'approve' }, dir), /مغلق/, 'ولا توصية');
+    passedChecks.push('اختبار قواعد الجسر (من يرسل التقرير والضوابط، والخيط المغلق لا يقبل اعتماداً ولا توصية ولا توجيهاً ولا ضوابط والإرجاع مسموح ISS-059، والتوجيه للقائد وحده، والجواب يحتاج replyTo، والمستلمون من الخيط لا النفس، ومن ليس في الخيط، والمراجع والمسارات، والطول، وحذف الأسرار، وحد 20 جولة، والتوجيه معتمد فوراً، والخيط المغلق) بنجاح.');
 
     // ===================== 5. الهوية و MCP =====================
     const realDir = resolveBridgeDir();

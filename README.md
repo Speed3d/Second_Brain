@@ -174,6 +174,7 @@ node tests/run-all-tests.ts
 
 | الوثيقة | المحتوى |
 | :--- | :--- |
+| [`docs/18-UI-ARCHITECTURE.md`](./docs/18-UI-ARCHITECTURE.md) | هيكل الواجهة ودستورها: الشريط الجانبي لما تستعمله، والإعدادات لما تضبطه، ولكل شيء بيت واحد |
 | **[`docs/17-NEW-SESSION-HANDOFF.md`](./docs/17-NEW-SESSION-HANDOFF.md)** | **ابدأ من هنا في أي محادثة جديدة مع Claude Code: الحالة الآن، وطريقة العمل، وما تبقّى بالضبط** (و [`CLAUDE.md`](./CLAUDE.md) يُقرأ تلقائياً ويشير إليها) |
 | **[`docs/00-INDEX-AND-FULL-DETAILS.md`](./docs/00-INDEX-AND-FULL-DETAILS.md)** | **الفهرس والتفاصيل الدقيقة: الشرح الكامل لكل شيء في البرنامج (ابدأ من هنا)** |
 | [`CONSTITUTION-AND-RULES.md`](./CONSTITUTION-AND-RULES.md) | القوانين التسعة وقواعد الأمان الملزمة |
