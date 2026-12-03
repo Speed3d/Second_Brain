@@ -51,7 +51,6 @@
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🕸️</span><span>المعرفة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>الطوارئ</span></button>
-      <button type="button" class="nav-btn" data-action="view" data-view="connect"><span aria-hidden="true">🔌</span><span>الربط</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="sync"><span aria-hidden="true">🔄</span><span>المزامنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="settings"><span aria-hidden="true">⚙️</span><span>الإعدادات</span></button>
       <div class="sidebar-foot">
@@ -178,150 +177,9 @@
           <ul class="list" id="syncTrashList"></ul>
         </details>
 
-        <details class="card" data-commander-only>
-          <summary>⚙️ إعداد المزامنة على هذا الجهاز (يتطلب كلمة المرور الرئيسية)</summary>
-          <ol class="steps small">
-            <li>ثبّت <strong>Google Drive for desktop</strong> من <span class="mono">google.com/drive/download</span> وسجّل الدخول بحسابك (على كل جهاز).</li>
-            <li>اختر مجلد «My Drive» أدناه (أو أي مجلد مُزامَن)، وفعّل المزامنة.</li>
-            <li>افتح الخزنة بكلمة المرور الرئيسية: تبدأ المزامنة تلقائياً (وعلى الأجهزة المحدَّثة من 1.9 يتم الترحيل مرة واحدة).</li>
-          </ol>
-          <form data-form="sync-settings" class="form-grid">
-            <label class="check span-2"><input type="checkbox" name="enabled" /> تفعيل المزامنة على هذا الجهاز</label>
-            <label class="span-2">مجلد المزامنة<input name="folder" dir="ltr" maxlength="500" placeholder="G:\My Drive" list="syncFolderSuggestions" /></label>
-            <datalist id="syncFolderSuggestions"></datalist>
-            <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
-          </form>
-        </details>
+        <p class="small muted" data-commander-only>⚙️ إعداد المزامنة (المجلد والتفعيل) انتقل إلى <strong>الإعدادات ← 💾 النسخ والمزامنة</strong>.</p>
       </section>
 
-      <!-- دليل ربط النماذج -->
-      <section class="view" data-panel="connect" aria-labelledby="h-connect" hidden>
-        <div class="view-head">
-          <h1 id="h-connect">دليل ربط النماذج</h1>
-          <div class="toolbar"><button type="button" class="btn btn-ghost" data-action="refresh-providers-guide">🔄 تحديث الحالة</button></div>
-        </div>
-        <p class="small muted">بلا فواتير إضافية: يجرّب المساعد Claude عبر اشتراكك، ثم Ollama، وإن تعذّر الجميع يجيب من المعرفة المحلية. زر «اختبار الاتصال» يرسل رسالة قصيرة ثابتة فقط (بلا أي معلومات شخصية) ويعرض النتيجة.</p>
-
-        <article class="card connect-card" data-provider="claude-cli">
-          <div class="card-head"><h2>🟠 Claude عبر اشتراكك (Claude Pro)</h2><span class="badge" data-status></span></div>
-          <p class="small">يستخدم المساعد برنامج <strong>Claude Code</strong> المثبّت على جهازك، فيعمل باشتراك Pro نفسه <strong>بلا أي فاتورة إضافية</strong>، ويُحسب الاستخدام من حصة الاشتراك.</p>
-          <ol class="steps">
-            <li>إن لم يكن الأمر <span class="mono">claude</span> متاحاً في الطرفية، ثبّته مرة واحدة من PowerShell (يستخدم النسخة الموجودة داخل تطبيق Claude لسطح المكتب):<span class="mono cmd" dir="ltr">&amp; (Get-ChildItem "$env:APPDATA\Claude\claude-code" -Recurse -Filter claude.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName install</span>على الماك:<span class="mono cmd" dir="ltr">curl -fsSL https://claude.ai/install.sh | bash</span></li>
-            <li>افتح نافذة طرفية جديدة وسجّل الدخول بحساب Claude Pro:<span class="mono cmd" dir="ltr">claude auth login</span></li>
-            <li>اضغط «اختبار الاتصال» أدناه.</li>
-          </ol>
-          <p class="small muted">العزل: يعمل Claude Code هنا بلا أي أدوات ولا خوادم MCP ولا حفظ للجلسات، في مجلد مؤقت فارغ، فلا يستطيع تعديل ملفاتك أو تنفيذ أوامر. النموذج يُختار من الإعدادات (<span class="mono">sonnet</span> افتراضياً لتوفير الحصة، أو <span class="mono">opus</span>).</p>
-          <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="claude-cli">🧪 اختبار الاتصال</button></div>
-          <div class="report" data-result hidden></div>
-        </article>
-
-        <article class="card">
-          <div class="card-head"><h2>🔵 Gemini عبر Antigravity</h2><span class="badge">عبر الذاكرة المشتركة</span></div>
-          <p class="small">أوقفت Google استخدام Gemini CLI لحسابات الأفراد ووجّهتها إلى Antigravity، و Antigravity لا يعمل من برنامج آخر دون واجهته. لذلك يبقى Gemini مربوطاً بـ Second Brain عبر <strong>الذاكرة المشتركة (MCP)</strong>: يقرأ ملفك وسياق مشاريعك ويسجّل القرارات أثناء عملك في Antigravity، باشتراكك وبلا تكلفة إضافية.</p>
-        </article>
-
-        <article class="card connect-card" data-provider="ollama">
-          <div class="card-head"><h2>🦙 Ollama (محلي، مجاني، بلا إنترنت)</h2><span class="badge" data-status></span></div>
-          <div class="card-grid two">
-            <div>
-              <h3>على Windows (اللابتوب أو المكتبي)</h3>
-              <ol class="steps">
-                <li>نزّل Ollama من <span class="mono">ollama.com/download</span> وثبّته (يعمل في الخلفية تلقائياً).</li>
-                <li>افتح PowerShell ونزّل نموذجاً: <span class="mono">ollama pull llama3.2</span></li>
-                <li>تأكد أنه يعمل: <span class="mono">ollama list</span></li>
-                <li>في الإعدادات: العنوان <span class="mono">http://127.0.0.1:11434</span> واسم النموذج نفسه.</li>
-              </ol>
-            </div>
-            <div>
-              <h3>على MacBook Air</h3>
-              <ol class="steps">
-                <li>نزّل Ollama للماك من <span class="mono">ollama.com/download</span> واسحبه إلى Applications ثم افتحه.</li>
-                <li>من Terminal: <span class="mono">ollama pull llama3.2</span></li>
-                <li>نفس العنوان والإعدادات كما في Windows.</li>
-              </ol>
-            </div>
-          </div>
-          <h3>أي نموذج يناسب جهازك؟</h3>
-          <ul class="plain-list">
-            <li><strong>المكتبي (RTX 3090 بذاكرة 24GB):</strong> نماذج حتى نحو 32 مليار معامل بضغط 4-bit تعمل بالكامل على البطاقة، مثل عائلات Qwen أو Gemma أو DeepSeek بأحجام 27B–32B. هذا أقوى خيار محلي لديك.</li>
-            <li><strong>MacBook Air M5:</strong> نماذج صغيرة ومتوسطة (3B–14B) حسب الذاكرة الموحّدة؛ مع 16GB يُفضّل 8B تقريباً، ومع 24–32GB حتى نحو 14B.</li>
-            <li><strong>اللابتوب:</strong> حسب ذاكرة بطاقة الرسوميات؛ ابدأ بـ <span class="mono">llama3.2</span> (3B) وجرّب الأكبر تدريجياً.</li>
-          </ul>
-          <p class="small muted">راجع الأسماء والأحجام المتاحة في <span class="mono">ollama.com/library</span>. ربط Ollama المكتبي من اللابتوب والماك عبر نطاقك على Cloudflare سيُضاف في المرحلة «د» من الخطة؛ حتى ذلك الحين يقبل البرنامج Ollama على نفس الجهاز فقط.</p>
-          <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="ollama">🧪 اختبار الاتصال</button></div>
-          <div class="report" data-result hidden></div>
-        </article>
-
-        <article class="card" id="voiceCard">
-          <div class="card-head"><h2>🔊 الصوت العربي</h2><span class="badge" id="voiceStatusBadge"></span></div>
-          <p class="small">يُنطق الرد بصوت عربي يُولَّد <strong>على جهازك نفسه</strong>، بلا إنترنت وبلا أي خدمة خارجية، ويعمل في أي متصفح.</p>
-          <p class="small" id="voiceStatusText">جاري فحص الصوت…</p>
-          <label class="small" id="voiceSpeakerRow" hidden>الصوت المختار لهذا الجهاز
-            <select id="voiceSpeaker"></select>
-          </label>
-          <ul class="plain-list small">
-            <li><strong>XTTS-v2 (الأعلى جودة):</strong> صوتا Suad Qasim و Damien Black، يعمل على كرت الشاشة. يُثبَّت على الأجهزة الأخرى بالأمر <span class="mono">node src/tools/install-xtts-voice.ts --accept-license</span> (نحو 4.8GB، ورخصته للاستخدام غير التجاري)، وتفاصيله في الدليل.</li>
-            <li><strong>الصوت العربي المدمج Kareem (احتياطي خفيف):</strong> محرك Piper المفتوح المصدر مع الصوت العربي «Kareem». يُنزَّل مرة واحدة على كل جهاز (نحو 85MB من مصادره الرسمية: GitHub و Hugging Face) داخل مجلد <span class="mono">vendor</span> في المشروع.</li>
-            <li><strong>أو صوت Windows العربي:</strong> إن ثبّتّ «العربية (السعودية)» من إعدادات Windows ← الوقت واللغة ← الكلام، يستخدمه البرنامج تلقائياً.</li>
-          </ul>
-          <div class="card-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-action="install-arabic-voice" data-commander-only>⬇️ تنزيل الصوت العربي المدمج</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-action="test-voice">🔊 تجربة الصوت</button>
-          </div>
-        </article>
-
-        <details class="card">
-          <summary>⚙️ متقدم: مفاتيح API (فوترة منفصلة عن الاشتراكات)</summary>
-          <p class="small muted">مفاتيح API تُحاسَب برصيد منفصل عن اشتراكَي Claude Pro و Google. لا يستخدمها المساعد إلا بعد تفعيل «استخدام مفاتيح API» في الإعدادات.</p>
-        <div class="card-grid two">
-          <article class="card connect-card" data-provider="claude">
-            <div class="card-head"><h2>🟠 Claude API (Anthropic)</h2><span class="badge" data-status></span></div>
-            <ol class="steps">
-              <li>افتح <span class="mono">console.anthropic.com</span> وسجّل الدخول.</li>
-              <li>من <strong>Settings ← Billing</strong> أضف رصيداً (يُحاسب الاستخدام بعدد الكلمات).</li>
-              <li>من <strong>Settings ← API Keys</strong> اضغط <strong>Create Key</strong> وانسخ المفتاح (يبدأ بـ <span class="mono">sk-ant-</span>).</li>
-              <li>في هذا البرنامج: <strong>الخزنة ← مفاتيح الذكاء الاصطناعي</strong>، اختر Claude والصق المفتاح واحفظه.</li>
-              <li>النموذج الافتراضي في الإعدادات: <span class="mono">claude-opus-5-5</span> (الأقوى). للأسرع والأرخص: <span class="mono">claude-sonnet-5-5</span> أو <span class="mono">claude-haiku-5-5</span>.</li>
-              <li>اضغط «اختبار الاتصال» أدناه.</li>
-            </ol>
-            <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="claude">🧪 اختبار الاتصال</button></div>
-            <div class="report" data-result hidden></div>
-          </article>
-
-          <article class="card connect-card" data-provider="gemini">
-            <div class="card-head"><h2>🔵 Gemini API (Google)</h2><span class="badge" data-status></span></div>
-            <ol class="steps">
-              <li>افتح <span class="mono">aistudio.google.com</span> بحساب Google.</li>
-              <li>اضغط <strong>Get API key</strong> ثم <strong>Create API key</strong> وانسخ المفتاح (يبدأ بـ <span class="mono">AIza</span>).</li>
-              <li>للاستخدام الكثيف فعّل الفوترة في مشروع Google Cloud المرتبط؛ الطبقة المجانية لها حدود يومية.</li>
-              <li>في هذا البرنامج: <strong>الخزنة ← مفاتيح الذكاء الاصطناعي</strong>، اختر Gemini والصق المفتاح واحفظه.</li>
-              <li>النموذج الافتراضي: <span class="mono">gemini-3.8-flash</span> (سريع ورخيص)، ويمكن تغييره من الإعدادات.</li>
-              <li>اضغط «اختبار الاتصال» أدناه.</li>
-            </ol>
-            <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="gemini">🧪 اختبار الاتصال</button></div>
-            <div class="report" data-result hidden></div>
-          </article>
-        </div>
-
-        </details>
-
-        <details class="card">
-          <summary>🧩 ربط الذاكرة المشتركة مع Claude Code و Antigravity (MCP)</summary>
-          <p class="small">خادم الذاكرة المشتركة مسجّل في Claude Code وفي Antigravity على هذا الجهاز، فيقرأ الوكيلان ملفك الشخصي وسياق المشروع ويسجّلان القرارات. على جهاز جديد تُسجَّل الأداة تلقائياً بالمثبّت (المرحلة «ب»)، والتفاصيل في <span class="mono">docs/08-AI-CONNECTION-GUIDE.md</span>.</p>
-        </details>
-
-        <div class="card" data-commander-only id="mcpCard">
-          <h2>🧩 أدوات MCP على هذا الجهاز، وسجل عملياتها</h2>
-          <p class="small muted">ما يستطيع Claude Code و Antigravity فعله بذاكرتك. الأداة المعطّلة لا تظهر لهما وتُرفض فوراً، بلا إعادة تشغيل. الإعداد خاص بهذا الجهاز. السجل يحفظ: الوقت، والبرنامج، والأداة، والمشروع، والنتيجة، <strong>بلا أي محتوى</strong>.</p>
-          <div class="list compact" id="mcpTools"></div>
-          <label class="check list-item" data-commander-only data-shown-when="0" id="knowledgeDeviceKeyRow" hidden>
-            <input type="checkbox" id="knowledgeDeviceKey" />
-            <span><strong>🧠 المعرفة لأدوات الذكاء والخزنة مقفلة</strong> <span class="muted small">نسخة من مفتاح المعرفة على هذا الجهاز فقط، لا يقرؤها غيرك ولا تُزامَن. بلا علامة: تصل أدوات الذكاء إلى المعرفة بعد فتح الخزنة فقط.</span></span>
-          </label>
-          <h3>📜 آخر العمليات</h3>
-          <div class="list compact" id="mcpAudit"></div>
-        </div>
-      </section>
 
       <!-- صفحة مشروع واحد (تُفتح بالضغط على بطاقة المشروع) -->
       <section class="view" data-panel="project" aria-labelledby="h-project" hidden>
@@ -397,77 +255,9 @@
           </div>
           <div class="card-grid" id="secretsList"></div>
 
-          <div class="card" data-commander-only id="passkeysCard">
-            <h2>👆 الدخول بالبصمة أو رمز الجهاز (Passkeys)</h2>
-            <p class="small muted">بدل كتابة كلمة المرور الرئيسية كل مرة: Passkey بامتداد PRF يفتح الخزنة بتشفير حقيقي. على Windows اختر <strong>«مدير كلمات المرور في Google»</strong> (Windows Hello على Windows 10 بلا PRF)، وعلى الماك Touch ID.</p>
-            <ul class="small">
-              <li>الغلاف محفوظ <strong>على هذا الجهاز فقط</strong>: لا يُزامَن ولا يدخل النسخ. فكل جهاز يُسجَّل وحده.</li>
-              <li>كلمة المرور الرئيسية تبقى تعمل دائماً، وهي مطلوبة للتسجيل وللأعمال الحساسة.</li>
-              <li>تغيير كلمة المرور (على أي جهاز) يُلغي الـ Passkeys، فتسجّلها من جديد.</li>
-            </ul>
-            <p class="small warn-text" id="passkeyHostWarn" hidden></p>
-            <div class="list compact" id="passkeysList"></div>
-            <form data-form="passkey-register" class="form-grid">
-              <label>اسم يميّزه<input name="label" maxlength="80" placeholder="لابتوب Asus — مدير Google" /></label>
-              <label>كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
-              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">➕ سجّل Passkey على هذا الجهاز</button></div>
-            </form>
-          </div>
 
-          <div class="card" data-commander-only id="twoFactorCard">
-            <h2>🔐 المصادقة الثنائية (Google Authenticator)</h2>
-            <p class="small" id="twoFactorStatus"></p>
-            <p class="small muted">عند تفعيلها يُطلب رمز من 6 أرقام من تطبيق المصادقة عند فتح الخزنة <strong>بكلمة المرور</strong> فقط (لا مع البصمة ولا مع مفتاح الطوارئ). تحميك إن عرف أحد كلمة المرور على جهاز جديد. <strong>ملاحظة صادقة:</strong> هي بوابة في البرنامج لا تشفير؛ الحماية الحقيقية تبقى كلمة المرور والتشفير.</p>
-            <form data-form="2fa-begin" class="form-grid" id="twoFactorBegin" hidden>
-              <label class="span-2">كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
-              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">🔐 فعّل المصادقة الثنائية</button></div>
-            </form>
-            <div id="twoFactorSetup" hidden>
-              <ol class="small">
-                <li>افتح Google Authenticator على الهاتف ← «+» ← «مسح رمز QR»، وامسح الباركود.</li>
-                <li>أو أدخل السر يدوياً (اختر «مستند إلى الوقت»): <bdi class="mono" dir="ltr" id="twoFactorSecret"></bdi></li>
-                <li>اكتب الرمز الحالي من التطبيق للتأكيد.</li>
-              </ol>
-              <img id="twoFactorQr" class="qr-img" alt="باركود ربط تطبيق المصادقة" />
-              <form data-form="2fa-finish" class="form-grid">
-                <label>الرمز من التطبيق<input name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></label>
-                <div class="form-actions"><button type="submit" class="btn btn-primary">✅ تأكيد وتفعيل</button></div>
-              </form>
-            </div>
-            <div id="twoFactorManage" hidden>
-              <form data-form="2fa-codes" class="form-grid">
-                <label class="span-2">كلمة المرور الرئيسية<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
-                <div class="span-2 form-actions">
-                  <button type="submit" class="btn btn-ghost">🔑 رموز احتياطية جديدة</button>
-                  <button type="submit" class="btn btn-danger" data-twofactor-disable="1">🔓 عطّل المصادقة الثنائية</button>
-                </div>
-              </form>
-            </div>
-            <div class="report" id="twoFactorCodes" hidden></div>
-          </div>
 
-          <details class="card" data-commander-only id="passkeyProbeCard">
-            <summary>🧪 قياس دعم البصمة والوجه (Passkeys)</summary>
-            <p class="small muted">قبل أن تفتح البصمة أو الوجه الخزنة، نقيس ما يدعمه هذا الجهاز وهذا المتصفح. القياس يُنشئ Passkey تجريبياً باسم «Second Brain — قياس»، ثم يطلب التحقق منك مرتين. لا يُفتح شيء ولا يُحفظ أي سر، ويُحفظ التقرير على هذا الجهاز فقط.</p>
-            <p class="small warn-text" id="probeHostWarn" hidden></p>
-            <div class="form-actions">
-              <button type="button" class="btn btn-primary" data-action="passkey-probe" data-attachment="platform">🖥️ قِس هذا الجهاز (Windows Hello أو Touch ID)</button>
-              <button type="button" class="btn btn-ghost" data-action="passkey-probe" data-attachment="cross-platform">📱 قِس بالهاتف أو مفتاح أمان</button>
-            </div>
-            <div class="report" id="probeReport" hidden></div>
-            <div class="list compact" id="probeReports"></div>
-            <p class="small muted">بعد القياس يمكنك حذف الـ Passkey التجريبي: في Windows من «الإعدادات ← الحسابات ← مفاتيح المرور»، وعلى الماك من «كلمات السر».</p>
-          </details>
 
-          <details class="card" data-commander-only>
-            <summary>🤖 مفاتيح API (متقدم — فوترة منفصلة)</summary>
-            <form data-form="ai-key" class="form-grid">
-              <p class="small muted span-2">تُحفظ مشفرة داخل الخزنة، ولا يستخدمها المساعد إلا والخزنة مفتوحة. اترك الحقل فارغاً واحفظ لحذف المفتاح.</p>
-              <label>المزوّد<select name="provider"><option value="claude">Claude (Anthropic)</option><option value="gemini">Gemini (Google)</option></select></label>
-              <label>المفتاح<input type="password" name="apiKey" dir="ltr" autocomplete="off" /></label>
-              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">🔒 حفظ المفتاح</button></div>
-            </form>
-          </details>
         </div>
       </section>
 
@@ -574,6 +364,337 @@
               <div class="report" id="drillReport" hidden></div>
             </details>
           </div>
+          <div class="card" data-commander-only data-shown-when="0" id="portalCard" hidden>
+            <h2>👪 بوابة العائلة</h2>
+            <p class="small muted">ما تكتبه هنا يدخل الخزنة العائلية مباشرة، فتراه العائلة بمفتاح الطوارئ في «❤️ وضع العائلة»، ويعرفه المساعد العائلي.</p>
+            <h3>📞 جهات الاتصال المهمة</h3>
+            <div class="list compact" id="portalContacts"></div>
+            <h3>🧭 تعليمات التعامل مع المطورين والشركات</h3>
+            <div class="list compact" id="portalInstructions"></div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-action="portal-new" data-category="contact">➕ جهة اتصال</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="portal-new" data-category="family_instruction">➕ تعليمة</button>
+            </div>
+            <details>
+              <summary class="small">📝 سجل خطوات الطوارئ (<span id="portalLogCount">0</span>)</summary>
+              <p class="small muted">كل ما يحدث في وضع العائلة يُسجَّل هنا تلقائياً (فتح الخزنة وقفلها، وأسئلة المساعد، وحذف المحادثات)، ومعه ملاحظات العائلة. السجل مشفّر بالمفتاح العائلي ولا يُعدَّل.</p>
+              <div class="list compact" id="portalLog"></div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- الإعدادات (4.3.0، docs/18): كل ضبط وتخصيص هنا، بأبواب وفهرس. لكل باب نموذجه وزر حفظه، والحفظ يجمع الأبواب كلها -->
+      <section class="view" data-panel="settings" aria-labelledby="h-settings" hidden>
+        <div class="view-head"><h1 id="h-settings">الإعدادات</h1></div>
+        <div class="card narrow" id="settingsLocked">
+          <p>🔒 الإعدادات محمية بكلمة المرور الرئيسية.</p>
+          <button type="button" class="btn btn-primary" data-action="open-settings-auth">إدخال كلمة المرور</button>
+        </div>
+        <div class="settings-layout" id="settingsBody" hidden>
+          <nav class="settings-index" aria-label="أبواب الإعدادات">
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="general">👤 عام</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="ai">🤖 الذكاء</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="security">🔐 الأمان والدخول</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="backup">💾 النسخ والمزامنة</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="connect">🔌 الربط والوكلاء</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="family">👪 العائلة</button>
+            <button type="button" class="settings-tab" data-action="settings-gate" data-gate="advanced">🧪 متقدم</button>
+          </nav>
+          <div class="settings-panes">
+            <section class="settings-gate" data-gate="general" aria-label="عام">
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+            <legend>الهوية</legend>
+            <label>اسم البرنامج<input name="identity.appName" maxlength="100" required /></label>
+            <label>العنوان بالعربية<input name="identity.appTitleAr" maxlength="150" required /></label>
+            <label>اسم المساعد<input name="identity.assistantName" maxlength="100" required /></label>
+            <label>اسم المساعد بالعربية<input name="identity.assistantNameAr" maxlength="100" required /></label>
+            <label>لقبك<input name="identity.commanderName" maxlength="100" required /></label>
+            <label>لقب فرد العائلة<input name="identity.familyMemberTitle" maxlength="100" required /></label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+            </section>
+
+            <section class="settings-gate" data-gate="ai" aria-label="الذكاء" hidden>
+              <div class="row">
+        <p class="small muted">بلا فواتير إضافية: يجرّب المساعد Claude عبر اشتراكك، ثم Ollama، وإن تعذّر الجميع يجيب من المعرفة المحلية. زر «اختبار الاتصال» يرسل رسالة قصيرة ثابتة فقط (بلا أي معلومات شخصية) ويعرض النتيجة.</p>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-providers-guide">🔄 تحديث الحالة</button>
+              </div>
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+            <legend>الذكاء الاصطناعي</legend>
+            <label>الوضع<select name="ai.defaultMode"><option value="hybrid">هجين (اشتراك Claude ثم Ollama)</option><option value="cloud">اشتراك Claude فقط</option><option value="local">محلي فقط (بدون إنترنت)</option></select></label>
+            <label>نموذج Claude عبر الاشتراك<input name="ai.claudeCliModel" dir="ltr" maxlength="80" required placeholder="sonnet" /></label>
+            <label class="span-2">مسار Claude Code (اختياري — فارغ يعني البحث التلقائي)<input name="ai.claudeCliPath" dir="ltr" maxlength="500" placeholder="C:\Users\...\.local\bin\claude.exe" /></label>
+            <label>نموذج Ollama<input name="ai.ollamaModel" dir="ltr" maxlength="100" required /></label>
+            <label class="span-2">عنوان Ollama (على هذا الجهاز فقط)<input name="ai.ollamaEndpoint" dir="ltr" maxlength="200" required /></label>
+            <label>لغة الصوت<input name="ai.voiceLang" dir="ltr" maxlength="10" required /></label>
+            <label class="check"><input type="checkbox" name="ai.voiceEnabled" /> الرد الصوتي مفعّل افتراضياً (ويُبدَّل لكل جهاز من زر المحادثة)</label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+        <article class="card connect-card" data-provider="claude-cli">
+          <div class="card-head"><h2>🟠 Claude عبر اشتراكك (Claude Pro)</h2><span class="badge" data-status></span></div>
+          <p class="small">يستخدم المساعد برنامج <strong>Claude Code</strong> المثبّت على جهازك، فيعمل باشتراك Pro نفسه <strong>بلا أي فاتورة إضافية</strong>، ويُحسب الاستخدام من حصة الاشتراك.</p>
+          <ol class="steps">
+            <li>إن لم يكن الأمر <span class="mono">claude</span> متاحاً في الطرفية، ثبّته مرة واحدة من PowerShell (يستخدم النسخة الموجودة داخل تطبيق Claude لسطح المكتب):<span class="mono cmd" dir="ltr">&amp; (Get-ChildItem "$env:APPDATA\Claude\claude-code" -Recurse -Filter claude.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName install</span>على الماك:<span class="mono cmd" dir="ltr">curl -fsSL https://claude.ai/install.sh | bash</span></li>
+            <li>افتح نافذة طرفية جديدة وسجّل الدخول بحساب Claude Pro:<span class="mono cmd" dir="ltr">claude auth login</span></li>
+            <li>اضغط «اختبار الاتصال» أدناه.</li>
+          </ol>
+          <p class="small muted">العزل: يعمل Claude Code هنا بلا أي أدوات ولا خوادم MCP ولا حفظ للجلسات، في مجلد مؤقت فارغ، فلا يستطيع تعديل ملفاتك أو تنفيذ أوامر. النموذج يُختار من الإعدادات (<span class="mono">sonnet</span> افتراضياً لتوفير الحصة، أو <span class="mono">opus</span>).</p>
+          <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="claude-cli">🧪 اختبار الاتصال</button></div>
+          <div class="report" data-result hidden></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><h2>🔵 Gemini عبر Antigravity</h2><span class="badge">عبر الذاكرة المشتركة</span></div>
+          <p class="small">أوقفت Google استخدام Gemini CLI لحسابات الأفراد ووجّهتها إلى Antigravity، و Antigravity لا يعمل من برنامج آخر دون واجهته. لذلك يبقى Gemini مربوطاً بـ Second Brain عبر <strong>الذاكرة المشتركة (MCP)</strong>: يقرأ ملفك وسياق مشاريعك ويسجّل القرارات أثناء عملك في Antigravity، باشتراكك وبلا تكلفة إضافية.</p>
+        </article>
+        <article class="card connect-card" data-provider="ollama">
+          <div class="card-head"><h2>🦙 Ollama (محلي، مجاني، بلا إنترنت)</h2><span class="badge" data-status></span></div>
+          <div class="card-grid two">
+            <div>
+              <h3>على Windows (اللابتوب أو المكتبي)</h3>
+              <ol class="steps">
+                <li>نزّل Ollama من <span class="mono">ollama.com/download</span> وثبّته (يعمل في الخلفية تلقائياً).</li>
+                <li>افتح PowerShell ونزّل نموذجاً: <span class="mono">ollama pull llama3.2</span></li>
+                <li>تأكد أنه يعمل: <span class="mono">ollama list</span></li>
+                <li>في الحقول أعلاه: العنوان <span class="mono">http://127.0.0.1:11434</span> واسم النموذج نفسه.</li>
+              </ol>
+            </div>
+            <div>
+              <h3>على MacBook Air</h3>
+              <ol class="steps">
+                <li>نزّل Ollama للماك من <span class="mono">ollama.com/download</span> واسحبه إلى Applications ثم افتحه.</li>
+                <li>من Terminal: <span class="mono">ollama pull llama3.2</span></li>
+                <li>نفس العنوان والإعدادات كما في Windows.</li>
+              </ol>
+            </div>
+          </div>
+          <h3>أي نموذج يناسب جهازك؟</h3>
+          <ul class="plain-list">
+            <li><strong>المكتبي (RTX 3090 بذاكرة 24GB):</strong> نماذج حتى نحو 32 مليار معامل بضغط 4-bit تعمل بالكامل على البطاقة، مثل عائلات Qwen أو Gemma أو DeepSeek بأحجام 27B–32B. هذا أقوى خيار محلي لديك.</li>
+            <li><strong>MacBook Air M5:</strong> نماذج صغيرة ومتوسطة (3B–14B) حسب الذاكرة الموحّدة؛ مع 16GB يُفضّل 8B تقريباً، ومع 24–32GB حتى نحو 14B.</li>
+            <li><strong>اللابتوب:</strong> حسب ذاكرة بطاقة الرسوميات؛ ابدأ بـ <span class="mono">llama3.2</span> (3B) وجرّب الأكبر تدريجياً.</li>
+          </ul>
+          <p class="small muted">راجع الأسماء والأحجام المتاحة في <span class="mono">ollama.com/library</span>. ربط Ollama المكتبي من اللابتوب والماك عبر نطاقك على Cloudflare سيُضاف في المرحلة «د» من الخطة؛ حتى ذلك الحين يقبل البرنامج Ollama على نفس الجهاز فقط.</p>
+          <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="ollama">🧪 اختبار الاتصال</button></div>
+          <div class="report" data-result hidden></div>
+        </article>
+        <article class="card" id="voiceCard">
+          <div class="card-head"><h2>🔊 الصوت العربي</h2><span class="badge" id="voiceStatusBadge"></span></div>
+          <p class="small">يُنطق الرد بصوت عربي يُولَّد <strong>على جهازك نفسه</strong>، بلا إنترنت وبلا أي خدمة خارجية، ويعمل في أي متصفح.</p>
+          <p class="small" id="voiceStatusText">جاري فحص الصوت…</p>
+          <label class="small" id="voiceSpeakerRow" hidden>الصوت المختار لهذا الجهاز
+            <select id="voiceSpeaker"></select>
+          </label>
+          <ul class="plain-list small">
+            <li><strong>XTTS-v2 (الأعلى جودة):</strong> صوتا Suad Qasim و Damien Black، يعمل على كرت الشاشة. يُثبَّت على الأجهزة الأخرى بالأمر <span class="mono">node src/tools/install-xtts-voice.ts --accept-license</span> (نحو 4.8GB، ورخصته للاستخدام غير التجاري)، وتفاصيله في الدليل.</li>
+            <li><strong>الصوت العربي المدمج Kareem (احتياطي خفيف):</strong> محرك Piper المفتوح المصدر مع الصوت العربي «Kareem». يُنزَّل مرة واحدة على كل جهاز (نحو 85MB من مصادره الرسمية: GitHub و Hugging Face) داخل مجلد <span class="mono">vendor</span> في المشروع.</li>
+            <li><strong>أو صوت Windows العربي:</strong> إن ثبّتّ «العربية (السعودية)» من إعدادات Windows ← الوقت واللغة ← الكلام، يستخدمه البرنامج تلقائياً.</li>
+          </ul>
+          <div class="card-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-action="install-arabic-voice" data-commander-only>⬇️ تنزيل الصوت العربي المدمج</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="test-voice">🔊 تجربة الصوت</button>
+          </div>
+        </article>
+              <details class="card">
+                <summary>⚙️ متقدم: مفاتيح API (فوترة منفصلة عن الاشتراكات)</summary>
+                <p class="small muted">مفاتيح API تُحاسَب برصيد منفصل عن اشتراكَي Claude Pro و Google. لا يستخدمها المساعد إلا بعد تفعيل «استخدام مفاتيح API» هنا.</p>
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+                <legend>الاستعمال والنماذج</legend>
+                <label class="check span-2"><input type="checkbox" name="ai.apiKeysEnabled" /> استخدام مفاتيح API بعد الاشتراك (تُحاسَب برصيد منفصل)</label>
+                <label>مزوّد API الأول<select name="ai.cloudProvider"><option value="claude">Claude</option><option value="gemini">Gemini</option></select></label>
+                <label>نموذج Claude API<input name="ai.claudeModel" dir="ltr" maxlength="100" required /></label>
+                <label>مستوى جهد Claude API<select name="ai.claudeEffort"><option value="low">منخفض (أسرع)</option><option value="medium">متوسط</option><option value="high">عالٍ (أعمق)</option></select></label>
+                <label>نموذج Gemini API<input name="ai.geminiModel" dir="ltr" maxlength="100" required /></label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+                <div class="card" data-commander-only>
+                  <h2>🔒 حفظ مفتاح API</h2>
+            <form data-form="ai-key" class="form-grid">
+              <p class="small muted span-2">تُحفظ مشفرة داخل الخزنة، ولا يستخدمها المساعد إلا والخزنة مفتوحة. اترك الحقل فارغاً واحفظ لحذف المفتاح.</p>
+              <label>المزوّد<select name="provider"><option value="claude">Claude (Anthropic)</option><option value="gemini">Gemini (Google)</option></select></label>
+              <label>المفتاح<input type="password" name="apiKey" dir="ltr" autocomplete="off" /></label>
+              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">🔒 حفظ المفتاح</button></div>
+            </form>
+                </div>
+        <div class="card-grid two">
+          <article class="card connect-card" data-provider="claude">
+            <div class="card-head"><h2>🟠 Claude API (Anthropic)</h2><span class="badge" data-status></span></div>
+            <ol class="steps">
+              <li>افتح <span class="mono">console.anthropic.com</span> وسجّل الدخول.</li>
+              <li>من <strong>Settings ← Billing</strong> أضف رصيداً (يُحاسب الاستخدام بعدد الكلمات).</li>
+              <li>من <strong>Settings ← API Keys</strong> اضغط <strong>Create Key</strong> وانسخ المفتاح (يبدأ بـ <span class="mono">sk-ant-</span>).</li>
+              <li>الصق المفتاح في «🔒 حفظ مفتاح API» أعلاه (المزوّد Claude).</li>
+              <li>النموذج الافتراضي في الإعدادات: <span class="mono">claude-opus-5-5</span> (الأقوى). للأسرع والأرخص: <span class="mono">claude-sonnet-5-5</span> أو <span class="mono">claude-haiku-5-5</span>.</li>
+              <li>اضغط «اختبار الاتصال» أدناه.</li>
+            </ol>
+            <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="claude">🧪 اختبار الاتصال</button></div>
+            <div class="report" data-result hidden></div>
+          </article>
+
+          <article class="card connect-card" data-provider="gemini">
+            <div class="card-head"><h2>🔵 Gemini API (Google)</h2><span class="badge" data-status></span></div>
+            <ol class="steps">
+              <li>افتح <span class="mono">aistudio.google.com</span> بحساب Google.</li>
+              <li>اضغط <strong>Get API key</strong> ثم <strong>Create API key</strong> وانسخ المفتاح (يبدأ بـ <span class="mono">AIza</span>).</li>
+              <li>للاستخدام الكثيف فعّل الفوترة في مشروع Google Cloud المرتبط؛ الطبقة المجانية لها حدود يومية.</li>
+              <li>الصق المفتاح في «🔒 حفظ مفتاح API» أعلاه (المزوّد Gemini).</li>
+              <li>النموذج الافتراضي: <span class="mono">gemini-3.8-flash</span> (سريع ورخيص)، ويمكن تغييره من الإعدادات.</li>
+              <li>اضغط «اختبار الاتصال» أدناه.</li>
+            </ol>
+            <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="gemini">🧪 اختبار الاتصال</button></div>
+            <div class="report" data-result hidden></div>
+          </article>
+        </div>
+              </details>
+            </section>
+
+            <section class="settings-gate" data-gate="security" aria-label="الأمان والدخول" hidden>
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+                <legend>القفل التلقائي</legend>
+            <label>القفل التلقائي بعد (دقائق)<input type="number" name="security.autoLockMinutes" min="1" max="120" required /></label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+          <div class="card" data-commander-only id="passkeysCard">
+            <h2>👆 الدخول بالبصمة أو رمز الجهاز (Passkeys)</h2>
+            <p class="small muted">بدل كتابة كلمة المرور الرئيسية كل مرة: Passkey بامتداد PRF يفتح الخزنة بتشفير حقيقي. على Windows اختر <strong>«مدير كلمات المرور في Google»</strong> (Windows Hello على Windows 10 بلا PRF)، وعلى الماك Touch ID.</p>
+            <ul class="small">
+              <li>الغلاف محفوظ <strong>على هذا الجهاز فقط</strong>: لا يُزامَن ولا يدخل النسخ. فكل جهاز يُسجَّل وحده.</li>
+              <li>كلمة المرور الرئيسية تبقى تعمل دائماً، وهي مطلوبة للتسجيل وللأعمال الحساسة.</li>
+              <li>تغيير كلمة المرور (على أي جهاز) يُلغي الـ Passkeys، فتسجّلها من جديد.</li>
+            </ul>
+            <p class="small warn-text" id="passkeyHostWarn" hidden></p>
+            <div class="list compact" id="passkeysList"></div>
+            <form data-form="passkey-register" class="form-grid">
+              <label>اسم يميّزه<input name="label" maxlength="80" placeholder="لابتوب Asus — مدير Google" /></label>
+              <label>كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
+              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">➕ سجّل Passkey على هذا الجهاز</button></div>
+            </form>
+          </div>
+          <div class="card" data-commander-only id="twoFactorCard">
+            <h2>🔐 المصادقة الثنائية (Google Authenticator)</h2>
+            <p class="small" id="twoFactorStatus"></p>
+            <p class="small muted">عند تفعيلها يُطلب رمز من 6 أرقام من تطبيق المصادقة عند فتح الخزنة <strong>بكلمة المرور</strong> فقط (لا مع البصمة ولا مع مفتاح الطوارئ). تحميك إن عرف أحد كلمة المرور على جهاز جديد. <strong>ملاحظة صادقة:</strong> هي بوابة في البرنامج لا تشفير؛ الحماية الحقيقية تبقى كلمة المرور والتشفير.</p>
+            <form data-form="2fa-begin" class="form-grid" id="twoFactorBegin" hidden>
+              <label class="span-2">كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
+              <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">🔐 فعّل المصادقة الثنائية</button></div>
+            </form>
+            <div id="twoFactorSetup" hidden>
+              <ol class="small">
+                <li>افتح Google Authenticator على الهاتف ← «+» ← «مسح رمز QR»، وامسح الباركود.</li>
+                <li>أو أدخل السر يدوياً (اختر «مستند إلى الوقت»): <bdi class="mono" dir="ltr" id="twoFactorSecret"></bdi></li>
+                <li>اكتب الرمز الحالي من التطبيق للتأكيد.</li>
+              </ol>
+              <img id="twoFactorQr" class="qr-img" alt="باركود ربط تطبيق المصادقة" />
+              <form data-form="2fa-finish" class="form-grid">
+                <label>الرمز من التطبيق<input name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></label>
+                <div class="form-actions"><button type="submit" class="btn btn-primary">✅ تأكيد وتفعيل</button></div>
+              </form>
+            </div>
+            <div id="twoFactorManage" hidden>
+              <form data-form="2fa-codes" class="form-grid">
+                <label class="span-2">كلمة المرور الرئيسية<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
+                <div class="span-2 form-actions">
+                  <button type="submit" class="btn btn-ghost">🔑 رموز احتياطية جديدة</button>
+                  <button type="submit" class="btn btn-danger" data-twofactor-disable="1">🔓 عطّل المصادقة الثنائية</button>
+                </div>
+              </form>
+            </div>
+            <div class="report" id="twoFactorCodes" hidden></div>
+          </div>
+          <div class="card" data-commander-only>
+            <h2>🔑 تغيير كلمة المرور</h2>
+            <form data-form="change-password" class="stack">
+              <label>الحالية<input type="password" name="currentPassword" autocomplete="current-password" required /></label>
+              <label>الجديدة (10 أحرف على الأقل)<input type="password" name="newPassword" autocomplete="new-password" minlength="10" required /></label>
+              <button type="submit" class="btn btn-primary">تغيير</button>
+            </form>
+          </div>
+          <div class="card danger-zone" data-commander-only>
+            <h2>♻️ مفتاح طوارئ جديد</h2>
+            <p class="small">يُبطل الورقة المطبوعة الحالية فوراً. استخدمه إذا فُقدت الورقة.</p>
+            <form data-form="rotate" class="stack">
+              <label>كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
+              <button type="submit" class="btn btn-danger">إصدار مفتاح جديد</button>
+            </form>
+          </div>
+          <details class="card" data-commander-only id="passkeyProbeCard">
+            <summary>🧪 قياس دعم البصمة والوجه (Passkeys)</summary>
+            <p class="small muted">قبل أن تفتح البصمة أو الوجه الخزنة، نقيس ما يدعمه هذا الجهاز وهذا المتصفح. القياس يُنشئ Passkey تجريبياً باسم «Second Brain — قياس»، ثم يطلب التحقق منك مرتين. لا يُفتح شيء ولا يُحفظ أي سر، ويُحفظ التقرير على هذا الجهاز فقط.</p>
+            <p class="small warn-text" id="probeHostWarn" hidden></p>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary" data-action="passkey-probe" data-attachment="platform">🖥️ قِس هذا الجهاز (Windows Hello أو Touch ID)</button>
+              <button type="button" class="btn btn-ghost" data-action="passkey-probe" data-attachment="cross-platform">📱 قِس بالهاتف أو مفتاح أمان</button>
+            </div>
+            <div class="report" id="probeReport" hidden></div>
+            <div class="list compact" id="probeReports"></div>
+            <p class="small muted">بعد القياس يمكنك حذف الـ Passkey التجريبي: في Windows من «الإعدادات ← الحسابات ← مفاتيح المرور»، وعلى الماك من «كلمات السر».</p>
+          </details>
+            </section>
+
+            <section class="settings-gate" data-gate="backup" aria-label="النسخ والمزامنة" hidden>
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+                <legend>النسخ الاحتياطي</legend>
+            <label>عدد النسخ المحتفظ بها<input type="number" name="security.backupRetention" min="1" max="100" required /></label>
+            <label class="span-2">مجلد نسخ إضافي (فلاشة أو مجلد سحابي — اختياري)<input name="security.extraBackupDir" dir="ltr" maxlength="500" placeholder="E:\Second-Brain-Backups" /></label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+        <details class="card" data-commander-only open>
+          <summary>⚙️ إعداد المزامنة على هذا الجهاز (يتطلب كلمة المرور الرئيسية)</summary>
+          <ol class="steps small">
+            <li>ثبّت <strong>Google Drive for desktop</strong> من <span class="mono">google.com/drive/download</span> وسجّل الدخول بحسابك (على كل جهاز).</li>
+            <li>اختر مجلد «My Drive» أدناه (أو أي مجلد مُزامَن)، وفعّل المزامنة.</li>
+            <li>افتح الخزنة بكلمة المرور الرئيسية: تبدأ المزامنة تلقائياً (وعلى الأجهزة المحدَّثة من 1.9 يتم الترحيل مرة واحدة).</li>
+          </ol>
+          <form data-form="sync-settings" class="form-grid">
+            <label class="check span-2"><input type="checkbox" name="enabled" /> تفعيل المزامنة على هذا الجهاز</label>
+            <label class="span-2">مجلد المزامنة<input name="folder" dir="ltr" maxlength="500" placeholder="G:\My Drive" list="syncFolderSuggestions" /></label>
+            <datalist id="syncFolderSuggestions"></datalist>
+            <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+          </form>
+        </details>
+            </section>
+
+            <section class="settings-gate" data-gate="connect" aria-label="الربط والوكلاء" hidden>
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+            <legend>الموصلات والمراقبة</legend>
+            <label class="check"><input type="checkbox" name="connectors.claudeCode" /> أرشفة محادثات Claude Code</label>
+            <label class="check"><input type="checkbox" name="connectors.antigravity" /> أرشفة محادثات Antigravity</label>
+            <label class="check"><input type="checkbox" name="watcher.enabled" /> المراقب الدوري للمشاريع</label>
+            <label class="check"><input type="checkbox" name="watcher.harvestTranscripts" /> سحب المحادثات مع كل دورة</label>
+            <label>فترة المراقب (دقائق)<input type="number" name="watcher.intervalMinutes" min="1" max="1440" required /></label>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
+                </fieldset>
+              </form>
+        <div class="card" data-commander-only id="mcpCard">
+          <h2>🧩 أدوات MCP على هذا الجهاز، وسجل عملياتها</h2>
+          <p class="small muted">ما يستطيع Claude Code و Antigravity فعله بذاكرتك. الأداة المعطّلة لا تظهر لهما وتُرفض فوراً، بلا إعادة تشغيل. الإعداد خاص بهذا الجهاز. السجل يحفظ: الوقت، والبرنامج، والأداة، والمشروع، والنتيجة، <strong>بلا أي محتوى</strong>.</p>
+          <div class="list compact" id="mcpTools"></div>
+          <label class="check list-item" data-commander-only data-shown-when="0" id="knowledgeDeviceKeyRow" hidden>
+            <input type="checkbox" id="knowledgeDeviceKey" />
+            <span><strong>🧠 المعرفة لأدوات الذكاء والخزنة مقفلة</strong> <span class="muted small">نسخة من مفتاح المعرفة على هذا الجهاز فقط، لا يقرؤها غيرك ولا تُزامَن. بلا علامة: تصل أدوات الذكاء إلى المعرفة بعد فتح الخزنة فقط.</span></span>
+          </label>
+          <h3>📜 آخر العمليات</h3>
+          <div class="list compact" id="mcpAudit"></div>
+        </div>
+              <div class="card" data-commander-only data-shown-when="0" id="bridgeAgentsSettings" hidden></div>
+        <details class="card">
+          <summary>🧩 ربط الذاكرة المشتركة مع Claude Code و Antigravity (MCP)</summary>
+          <p class="small">خادم الذاكرة المشتركة مسجّل في Claude Code وفي Antigravity على هذا الجهاز، فيقرأ الوكيلان ملفك الشخصي وسياق المشروع ويسجّلان القرارات. على جهاز جديد تُسجَّل الأداة تلقائياً بالمثبّت (المرحلة «ب»)، والتفاصيل في <span class="mono">docs/08-AI-CONNECTION-GUIDE.md</span>.</p>
+        </details>
+            </section>
+
+            <section class="settings-gate" data-gate="family" aria-label="العائلة" hidden>
           <div class="card" data-commander-only data-shown-when="0" id="familyVaultCard" hidden>
             <h2>👪 الخزنة العائلية</h2>
             <p class="small" id="familyVaultInfo"></p>
@@ -602,99 +723,13 @@
               </form>
             </div>
           </div>
-          <div class="card" data-commander-only data-shown-when="0" id="portalCard" hidden>
-            <h2>👪 بوابة العائلة</h2>
-            <p class="small muted">ما تكتبه هنا يدخل الخزنة العائلية مباشرة، فتراه العائلة بمفتاح الطوارئ في «❤️ وضع العائلة»، ويعرفه المساعد العائلي.</p>
-            <h3>📞 جهات الاتصال المهمة</h3>
-            <div class="list compact" id="portalContacts"></div>
-            <h3>🧭 تعليمات التعامل مع المطورين والشركات</h3>
-            <div class="list compact" id="portalInstructions"></div>
-            <div class="form-actions">
-              <button type="button" class="btn btn-primary btn-sm" data-action="portal-new" data-category="contact">➕ جهة اتصال</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-action="portal-new" data-category="family_instruction">➕ تعليمة</button>
-            </div>
-            <details>
-              <summary class="small">📝 سجل خطوات الطوارئ (<span id="portalLogCount">0</span>)</summary>
-              <p class="small muted">كل ما يحدث في وضع العائلة يُسجَّل هنا تلقائياً (فتح الخزنة وقفلها، وأسئلة المساعد، وحذف المحادثات)، ومعه ملاحظات العائلة. السجل مشفّر بالمفتاح العائلي ولا يُعدَّل.</p>
-              <div class="list compact" id="portalLog"></div>
-            </details>
-          </div>
-          <div class="card" data-commander-only>
-            <h2>🔑 تغيير كلمة المرور</h2>
-            <form data-form="change-password" class="stack">
-              <label>الحالية<input type="password" name="currentPassword" autocomplete="current-password" required /></label>
-              <label>الجديدة (10 أحرف على الأقل)<input type="password" name="newPassword" autocomplete="new-password" minlength="10" required /></label>
-              <button type="submit" class="btn btn-primary">تغيير</button>
-            </form>
-          </div>
-          <div class="card danger-zone" data-commander-only>
-            <h2>♻️ مفتاح طوارئ جديد</h2>
-            <p class="small">يُبطل الورقة المطبوعة الحالية فوراً. استخدمه إذا فُقدت الورقة.</p>
-            <form data-form="rotate" class="stack">
-              <label>كلمة المرور الرئيسية للتأكيد<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
-              <button type="submit" class="btn btn-danger">إصدار مفتاح جديد</button>
-            </form>
-          </div>
-        </div>
-      </section>
+            </section>
 
-      <!-- الإعدادات -->
-      <section class="view" data-panel="settings" aria-labelledby="h-settings" hidden>
-        <div class="view-head"><h1 id="h-settings">الإعدادات</h1></div>
-        <div class="card narrow" id="settingsLocked">
-          <p>🔒 الإعدادات محمية بكلمة المرور الرئيسية.</p>
-          <button type="button" class="btn btn-primary" data-action="open-settings-auth">إدخال كلمة المرور</button>
-        </div>
-        <form data-form="settings" class="settings-form" hidden>
-          <fieldset class="card form-grid">
-            <legend>الهوية</legend>
-            <label>اسم البرنامج<input name="identity.appName" maxlength="100" required /></label>
-            <label>العنوان بالعربية<input name="identity.appTitleAr" maxlength="150" required /></label>
-            <label>اسم المساعد<input name="identity.assistantName" maxlength="100" required /></label>
-            <label>اسم المساعد بالعربية<input name="identity.assistantNameAr" maxlength="100" required /></label>
-            <label>لقبك<input name="identity.commanderName" maxlength="100" required /></label>
-            <label>لقب فرد العائلة<input name="identity.familyMemberTitle" maxlength="100" required /></label>
-          </fieldset>
-          <fieldset class="card form-grid">
-            <legend>الذكاء الاصطناعي</legend>
-            <label>الوضع<select name="ai.defaultMode"><option value="hybrid">هجين (اشتراك Claude ثم Ollama)</option><option value="cloud">اشتراك Claude فقط</option><option value="local">محلي فقط (بدون إنترنت)</option></select></label>
-            <label>نموذج Claude عبر الاشتراك<input name="ai.claudeCliModel" dir="ltr" maxlength="80" required placeholder="sonnet" /></label>
-            <label class="span-2">مسار Claude Code (اختياري — فارغ يعني البحث التلقائي)<input name="ai.claudeCliPath" dir="ltr" maxlength="500" placeholder="C:\Users\...\.local\bin\claude.exe" /></label>
-            <details class="span-2 advanced-ai">
-              <summary>⚙️ متقدم: مفاتيح API (فوترة منفصلة)</summary>
-              <div class="form-grid">
-                <label class="check span-2"><input type="checkbox" name="ai.apiKeysEnabled" /> استخدام مفاتيح API بعد الاشتراك (تُحاسَب برصيد منفصل)</label>
-                <label>مزوّد API الأول<select name="ai.cloudProvider"><option value="claude">Claude</option><option value="gemini">Gemini</option></select></label>
-                <label>نموذج Claude API<input name="ai.claudeModel" dir="ltr" maxlength="100" required /></label>
-                <label>مستوى جهد Claude API<select name="ai.claudeEffort"><option value="low">منخفض (أسرع)</option><option value="medium">متوسط</option><option value="high">عالٍ (أعمق)</option></select></label>
-                <label>نموذج Gemini API<input name="ai.geminiModel" dir="ltr" maxlength="100" required /></label>
-              </div>
-            </details>
-            <label>نموذج Ollama<input name="ai.ollamaModel" dir="ltr" maxlength="100" required /></label>
-            <label class="span-2">عنوان Ollama (على هذا الجهاز فقط)<input name="ai.ollamaEndpoint" dir="ltr" maxlength="200" required /></label>
-            <label>لغة الصوت<input name="ai.voiceLang" dir="ltr" maxlength="10" required /></label>
-            <label class="check"><input type="checkbox" name="ai.voiceEnabled" /> الرد الصوتي مفعّل افتراضياً (ويُبدَّل لكل جهاز من زر المحادثة)</label>
-          </fieldset>
-          <fieldset class="card form-grid">
-            <legend>الموصلات والمراقبة</legend>
-            <label class="check"><input type="checkbox" name="connectors.claudeCode" /> أرشفة محادثات Claude Code</label>
-            <label class="check"><input type="checkbox" name="connectors.antigravity" /> أرشفة محادثات Antigravity</label>
-            <label class="check"><input type="checkbox" name="watcher.enabled" /> المراقب الدوري للمشاريع</label>
-            <label class="check"><input type="checkbox" name="watcher.harvestTranscripts" /> سحب المحادثات مع كل دورة</label>
-            <label>فترة المراقب (دقائق)<input type="number" name="watcher.intervalMinutes" min="1" max="1440" required /></label>
-          </fieldset>
-          <fieldset class="card form-grid">
-            <legend>الأمان والنسخ</legend>
-            <label>القفل التلقائي بعد (دقائق)<input type="number" name="security.autoLockMinutes" min="1" max="120" required /></label>
-            <label>عدد النسخ المحتفظ بها<input type="number" name="security.backupRetention" min="1" max="100" required /></label>
-            <label class="span-2">مجلد نسخ إضافي (فلاشة أو مجلد سحابي — اختياري)<input name="security.extraBackupDir" dir="ltr" maxlength="500" placeholder="E:\Second-Brain-Backups" /></label>
-          </fieldset>
+            <section class="settings-gate" data-gate="advanced" aria-label="متقدم" hidden>
           <details class="card">
             <summary>📂 المسارات الحالية (للقراءة فقط)</summary>
             <dl class="kv" id="pathsList"></dl>
           </details>
-          <div class="form-actions"><button type="submit" class="btn btn-primary">💾 حفظ الإعدادات</button></div>
-        </form>
         <section class="card danger-zone" id="devPanel" aria-labelledby="h-dev" hidden>
           <h2 id="h-dev">🧪 وضع التطوير</h2>
           <p class="small">خلال مرحلة التطوير يمكنك تصفير البرنامج للبدء من جديد. <strong>لا يُحذف شيء:</strong> الخزنة والإعدادات الشخصية والمشاريع والذاكرة والسجلات وما ولّده البرنامج في Obsidian تُنقل إلى سلة داخل <span class="mono">data/_trash</span> ويمكن استرجاعها.
@@ -709,6 +744,9 @@
           <p class="small muted">عند انتهاء التطوير اضغط «اعتماد نهائي»: يُطفأ وضع التطوير، ويختفي هذا القسم، ويرفض البرنامج التصفير بعدها.</p>
           <button type="button" class="btn btn-ghost" data-action="dev-finalize">✅ اعتماد نهائي</button>
         </section>
+            </section>
+          </div>
+        </div>
       </section>
     </main>
   </div>

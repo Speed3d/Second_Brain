@@ -189,10 +189,6 @@
     if (view === 'vault' && state.vault.unlocked) loadSecrets();
     if (view === 'emergency') loadBackups();
     if (view === 'settings') requireSettingsAuth();
-    if (view === 'connect') {
-      loadProvidersGuide();
-      loadMcpTools();
-    }
     if (view === 'sync') loadSync();
     if (view === 'memory') loadKnowledge();
     if (view === 'knowledge') loadKnowledgeView();
@@ -446,7 +442,7 @@
   /** كل دخول لقسم الإعدادات يطلب كلمة المرور الرئيسية من جديد */
   function requireSettingsAuth() {
     $('#devPanel').hidden = true;
-    $('[data-form="settings"]').hidden = true;
+    $('#settingsBody').hidden = true;
     $('#settingsLocked').hidden = false;
     if (!state.vault.exists) {
       loadSettings(); // قبل إنشاء الخزنة (أول تشغيل) لا توجد كلمة مرور بعد
@@ -465,7 +461,7 @@
 
   function lockSettings() {
     $('#devPanel').hidden = true;
-    $('[data-form="settings"]').hidden = true;
+    $('#settingsBody').hidden = true;
     $('#settingsLocked').hidden = false;
     api('/api/settings/lock', {}).catch(() => {});
   }
@@ -1303,17 +1299,38 @@
     }
   }
 
-  async function loadBridgeView() {
+  /** باب «الربط والوكلاء»: يُحمَّل الجسر ليظهر سجل الوكلاء في الإعدادات */
+  async function loadBridgeAgentsSettings() {
     const ok = isCommander();
-    showWhen($('#bridgeBody'), ok);
-    showWhen($('#bridgeLockedNote'), !ok);
+    showWhen($('#bridgeAgentsSettings'), ok);
+    if (!ok) return;
+    await loadBridgeView(true);
+  }
+
+  async function loadBridgeView(fromSettings) {
+    const ok = isCommander();
+    if (!fromSettings) {
+      showWhen($('#bridgeBody'), ok);
+      showWhen($('#bridgeLockedNote'), !ok);
+    }
     if (!ok) {
       if (bridge.view) bridge.view.clear();
       setBridgeBadge(0);
       return;
     }
     if (!bridge.view && window.SBBridgeView) {
-      bridge.view = window.SBBridgeView.create($('#bridgeBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr, onState: (d) => setBridgeBadge(d.pendingCount) });
+      bridge.view = window.SBBridgeView.create($('#bridgeBody'), {
+        el: el,
+        api: api,
+        button: button,
+        toast: toast,
+        busy: busy,
+        formatDate: formatDateAr,
+        onState: (d) => setBridgeBadge(d.pendingCount),
+        // 4.3.0: الوكلاء والنمط الافتراضي ضبط، فمكانهما الإعدادات ← الربط والوكلاء
+        agentsRoot: $('#bridgeAgentsSettings'),
+        openSettings: () => openSettingsGate('connect'),
+      });
     }
     if (!bridge.view) return;
     try {
@@ -1991,8 +2008,7 @@
       else toast('تعذر تحميل الإعدادات: ' + err.message, 'error');
       return;
     }
-    const form = $('[data-form="settings"]');
-    form.hidden = false;
+    $('#settingsBody').hidden = false;
     $('#settingsLocked').hidden = true;
     const s = state.settings;
     const values = {
@@ -2002,7 +2018,8 @@
       watcher: s.watcher,
       security: s.security,
     };
-    $$('input, select', form).forEach((field) => {
+    // 4.3.0: لكل باب نموذجه، فتُعبَّأ الحقول من كل نماذج الإعدادات
+    settingsFields().forEach((field) => {
       const parts = field.name.split('.');
       if (parts.length !== 2 || !values[parts[0]]) return;
       const v = values[parts[0]][parts[1]];
@@ -2018,7 +2035,46 @@
     dl.appendChild(el('dt', { text: 'serverPort' }));
     dl.appendChild(el('dd', { className: 'mono', text: String(s.readOnly.serverPort) }));
     loadMaintenance();
+    showSettingsGate(state.pendingGate || store.get('settingsGate', 'general'));
+    state.pendingGate = null;
+    // بطاقات الأبواب التي كانت في أقسامها القديمة (الربط، والمزامنة، والجسر)
+    loadProvidersGuide();
+    loadMcpTools();
+    loadSync();
+    loadBridgeAgentsSettings();
   }
+
+  // ===================== 4.3.0: أبواب الإعدادات (docs/18) =====================
+  const SETTINGS_GATES = ['general', 'ai', 'security', 'backup', 'connect', 'family', 'advanced'];
+
+  /** حقول الإعدادات في كل الأبواب (لكل باب نموذجه وزر حفظه، والحفظ يرسل الكل) */
+  function settingsFields() {
+    return $$('[data-form="settings"] input, [data-form="settings"] select');
+  }
+
+  function showSettingsGate(gate) {
+    if (SETTINGS_GATES.indexOf(gate) < 0) gate = 'general';
+    $$('.settings-gate').forEach((g) => (g.hidden = g.dataset.gate !== gate));
+    $$('.settings-tab').forEach((b) => {
+      const active = b.dataset.gate === gate;
+      b.classList.toggle('is-active', active);
+      if (active) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    store.set('settingsGate', gate);
+  }
+
+  /** رابط من أي قسم إلى باب في الإعدادات («لكل شيء بيت واحد»: رابط لا نسخة) */
+  function openSettingsGate(gate) {
+    state.pendingGate = gate;
+    if (state.view === 'settings' && !$('#settingsBody').hidden) {
+      showSettingsGate(gate);
+      state.pendingGate = null;
+      return;
+    }
+    setView('settings');
+  }
+  window.SBOpenSettingsGate = openSettingsGate;
 
   // ===================== وضع التطوير والتصفير =====================
   async function loadMaintenance() {
@@ -2075,7 +2131,7 @@
 
   function collectSettings(form) {
     const out = { identity: {}, ai: {}, connectors: {}, watcher: {}, security: {} };
-    $$('input, select', form).forEach((field) => {
+    settingsFields().forEach((field) => {
       const parts = field.name.split('.');
       if (parts.length !== 2 || !out[parts[0]]) return;
       out[parts[0]][parts[1]] = field.type === 'checkbox' ? field.checked : field.type === 'number' ? Number(field.value) : field.value;
@@ -2543,7 +2599,7 @@
         voiceWarned = true;
         toast(
           'لا يوجد صوت عربي على هذا الجهاز، لذلك لم يُنطق الرد بدل قراءته بصوت إنجليزي. ' +
-            'الحل الأسهل: نزّل الصوت العربي المدمج من قسم «🔌 الربط ← الصوت العربي».',
+            'الحل الأسهل: نزّل الصوت العربي المدمج من «⚙️ الإعدادات ← 🤖 الذكاء ← الصوت العربي».',
           'warn',
           12000
         );
@@ -3056,6 +3112,8 @@
     'scan-key': (b) => scanKeyIntoForm(b),
     'open-conversations': (b) => openConversations(b.dataset.mode),
     'sync-refresh': () => loadSync(),
+    'settings-gate': (b) => showSettingsGate(b.dataset.gate),
+    'open-settings-gate': (b) => openSettingsGate(b.dataset.gate),
     'sync-now': (b) => syncAction(b, '/api/sync/now'),
     'restart-server': (b) => restartServer(b),
     'sync-held': (b) => {

@@ -31,13 +31,26 @@
     const agentsList = el('div', { className: 'list', attrs: { id: 'bridgeAgents' } });
     const agentForm = el('form', { className: 'stack bridge-form', attrs: { 'data-bridge': 'agent-form' } });
 
-    root.replaceChildren(
-      el('div', { className: 'row', children: [summary, el('label', { className: 'small', children: [el('span', { text: 'النمط الافتراضي للخيوط الجديدة ' }), modeSelect] })] }),
+    // 4.3.0 (docs/18): الوكلاء والنمط الافتراضي ضبط، فمكانهما «⚙️ الإعدادات ← 🔌 الربط والوكلاء» (agentsRoot)،
+    // واللوحة تحمل العمل وحده (الموافقات والخيوط) ورابطاً إليهما
+    const agentsCard = [
+      el('h2', { text: '🤖 وكلاء الجسر' }),
+      el('p', { className: 'small muted', text: 'الوكيل برنامج يشغّل نموذجاً (Claude Code، أو Antigravity، أو ollama launch claude). لكل وكيل معرّف يُكتب في إعداد MCP لبرنامجه، فيعرف الجسر من المتكلم.' }),
+      el('label', { className: 'small', children: [el('span', { text: 'النمط الافتراضي للخيوط الجديدة ' }), modeSelect] }),
+      agentsList,
+      el('details', { attrs: { id: 'bridgeAgentDetails' }, children: [el('summary', { text: '➕ وكيل جديد / تعديل' }), agentForm] }),
+    ];
+    const settingsLink = h.openSettings ? h.button('⚙️ الوكلاء والنمط الافتراضي', 'btn-ghost btn-sm', () => h.openSettings()) : null;
+    // replaceChildren(null) يكتب النص «null»: يُصفّى الغائب قبله
+    root.replaceChildren(...[
+      el('div', { className: 'row', children: [summary, settingsLink] }),
       el('div', { className: 'card', children: [el('h2', { text: '⏳ بانتظار موافقتك' }), el('p', { className: 'small muted', text: 'لا تصل جولة إلى وكيل قبل أن تعتمدها. يمكنك تعديل النص قبل الاعتماد (يبقى الأصل ظاهراً للطرفين)، أو إرجاعها إلى مرسلها بملاحظة.' }), queueList] }),
       el('div', { className: 'card', children: [el('h2', { text: '🧵 الخيوط' }), threadsList, el('details', { children: [el('summary', { text: '➕ خيط جديد' }), threadForm] })] }),
       detail,
-      el('div', { className: 'card', children: [el('h2', { text: '🤖 الوكلاء' }), el('p', { className: 'small muted', text: 'الوكيل برنامج يشغّل نموذجاً (Claude Code، أو Antigravity، أو ollama launch claude). لكل وكيل معرّف يُكتب في إعداد MCP لبرنامجه، فيعرف الجسر من المتكلم.' }), agentsList, el('details', { attrs: { id: 'bridgeAgentDetails' }, children: [el('summary', { text: '➕ وكيل جديد / تعديل' }), agentForm] })] })
-    );
+      h.agentsRoot ? null : el('div', { className: 'card', children: agentsCard }),
+    ].filter(Boolean));
+    if (h.agentsRoot) h.agentsRoot.replaceChildren(...agentsCard);
+    const agentsHome = h.agentsRoot || root;
 
     // ===================== أدوات =====================
     function selectOf(options, value) {
@@ -219,7 +232,7 @@
                 ],
               })
             )
-          : [el('p', { className: 'muted small', text: 'لا خيوط بعد. سجّل الوكلاء أولاً، ثم أنشئ خيطاً لمشروع.' })])
+          : [el('p', { className: 'muted small', text: 'لا خيوط بعد. سجّل الوكلاء أولاً (⚙️ الإعدادات ← 🔌 الربط والوكلاء)، ثم أنشئ خيطاً لمشروع.' })])
       );
     }
 
@@ -235,7 +248,7 @@
     function renderThreadForm() {
       const d = st.data;
       if (!d.agents.length) {
-        threadForm.replaceChildren(el('p', { className: 'small muted', text: 'سجّل وكيلاً واحداً على الأقل في «🤖 الوكلاء» أولاً.' }));
+        threadForm.replaceChildren(el('p', { className: 'small muted', text: 'سجّل وكيلاً واحداً على الأقل أولاً: ⚙️ الإعدادات ← 🔌 الربط والوكلاء.' }));
         return;
       }
       const project = selectOf(d.projects.map((p) => ({ value: p.id, label: p.name })));
@@ -440,7 +453,7 @@
     function editAgent(a) {
       st.editingAgent = a || null;
       renderAgentForm();
-      const det = root.querySelector('#bridgeAgentDetails');
+      const det = agentsHome.querySelector('#bridgeAgentDetails');
       if (det) {
         det.open = true;
         det.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -510,7 +510,7 @@ export function handleMcpJsonRpcRequest(request: unknown): Record<string, unknow
       }
       if (!isMcpToolEnabled(toolName)) {
         audit('disabled');
-        return ok({ content: [{ type: 'text', text: `الأداة ${toolName} معطّلة على هذا الجهاز من إعدادات Second Brain (صفحة «🔌 الربط»).` }], isError: true });
+        return ok({ content: [{ type: 'text', text: `الأداة ${toolName} معطّلة على هذا الجهاز من إعدادات Second Brain («⚙️ الإعدادات ← 🔌 الربط والوكلاء»).` }], isError: true });
       }
       if (args !== undefined && (typeof args !== 'object' || args === null || Array.isArray(args))) {
         audit('invalid');

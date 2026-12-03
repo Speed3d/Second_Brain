@@ -451,3 +451,18 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 #bridgeBody .badge { margin-inline-start: 6px; }
 #bridgeBody .badge:first-child { margin-inline-start: 0; }
 #bridgeBody strong + .small, #bridgeBody bdi { margin-inline-start: 4px; }
+
+/* ===================== 4.3.0: أبواب الإعدادات (docs/18) ===================== */
+.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; align-items: start; }
+.settings-index { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px; }
+.settings-tab { text-align: start; background: transparent; border: 0; color: var(--text); padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; }
+.settings-tab:hover { background: var(--cyan-soft); }
+.settings-tab.is-active { background: var(--cyan-soft); color: var(--cyan); font-weight: 700; box-shadow: inset -3px 0 0 var(--cyan); }
+.settings-panes { min-width: 0; }
+.settings-gate > * + * { margin-top: 14px; }
+.settings-gate .settings-form fieldset { margin: 0; }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: 1fr; }
+  .settings-index { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-tab { padding: 6px 10px; }
+}

@@ -48,6 +48,7 @@ import { runKnowledgeObsidianExportTests } from './33-knowledge-obsidian-export.
 import { runKnowledgeAssistantTests } from './34-knowledge-assistant.test.ts';
 import { runKnowledgeUiTests } from './35-knowledge-ui.test.ts';
 import { runAgentBridgeTests } from './36-agent-bridge.test.ts';
+import { runUiArchitectureTests } from './37-ui-architecture.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -238,6 +239,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '36. اختبارات جسر الوكلاء (الوكلاء والخيوط، والنمط أ والنمط ب والتبديل بينهما، والقواعد، والهوية من --agent مع مطابقة البرنامج و MCP بلا أداة اعتماد، والتشفير والنسخ، والمسارات للقائد وحده)',
       file: 'tests/36-agent-bridge.test.ts',
       runner: runAgentBridgeTests,
+    },
+    {
+      name: '37. اختبارات دستور الواجهة (أبواب الإعدادات السبعة وكل ضبط في بابه وبيت واحد، ولا نموذج داخل نموذج، والشريط الجانبي بلا «الربط»، ومنطق الأبواب، والحفظ بكل الأبواب عبر HTTP)',
+      file: 'tests/37-ui-architecture.test.ts',
+      runner: runUiArchitectureTests,
     },
   ];
 
