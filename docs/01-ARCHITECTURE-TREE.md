@@ -115,6 +115,10 @@
     │   │   │   ├── 📄 extraction-service.ts    # الاستخراج بالذكاء من المحادثات (بزر)، وكشف التعارض، والمهمة في الخلفية
     │   │   │   ├── 📄 obsidian-export.ts       # التصدير إلى Obsidian/05-Knowledge لكل مشروع مختار، بلا الحساس
     │   │   │   └── 📄 knowledge-view.ts        # ما تعرضه الواجهة: المخطط، وتفاصيل العقدة، والخط الزمني، وسجل القرارات
+    │   │   ├── 📁 tasks\                      # المرحلة 3.4: المهام والأهداف (4.4.0)
+    │   │   │   ├── 📄 task-types.ts            # الأنواع والتحقق، والتواريخ، والتكرار (الموعد التالي بعد اليوم)
+    │   │   │   ├── 📄 task-store.ts            # مفتاح المهام TK (HKDF من KK)، وملفات مشفّرة في data/tasks/
+    │   │   │   └── 📄 task-service.ts          # الحفظ والإنجاز إلى سجل الإنجازات، والأهداف وتقدّمها، والقوائم
     │   │   ├── 📁 agent-bridge\               # المرحلة 3.3: جسر الوكلاء (4.2.0)
     │   │   │   ├── 📄 bridge-types.ts          # الوكلاء، والخيوط بمستوياتها ونمط اعتمادها، والضوابط، والجولات، والتحقق
     │   │   │   ├── 📄 bridge-store.ts          # مفتاح الجسر BK (HKDF من KK)، وملفات مشفّرة في data/agent-bridge/
@@ -140,8 +144,8 @@
     │   │       ├── 📄 desktop-server.ts        # الموجّه على 127.0.0.1 + طبقات الحماية + تشغيل المراقب
     │   │       ├── 📄 http-utils.ts            # الرد، حد الطلب، الكوكيز، Host/CSRF، رؤوس الأمان
     │   │       ├── 📄 session-manager.ts       # جلسة الخزنة، القفل التلقائي، تأخير المحاولات
-    │   │       ├── 📁 routes\                  # state، vault، project، memory، assistant، emergency، portal (بوابة العائلة)، auth (قياس Passkeys والدخول بها)، mcp (أدوات MCP وسجلها)، maintenance، conversation، voice، sync، knowledge (المعرفة، للقائد وحده)، و bridge (جسر الوكلاء، للقائد وحده)، و second-factor-gate (بوابة المصادقة الثنائية)
-    │   │       └── 📁 public\                  # index.html، styles.css، app.js، hologram.js، graph-view.js (مخطط المعرفة بالقوى، بلا مكتبة)، agent-bridge-view.js (لوحة جسر الوكلاء)، icon.svg (CSP صارمة: الملفات المسموحة في STATIC_ASSETS)
+    │   │       ├── 📁 routes\                  # state، vault، project، memory، assistant، emergency، portal (بوابة العائلة)، auth (قياس Passkeys والدخول بها)، mcp (أدوات MCP وسجلها)، maintenance، conversation، voice، sync، knowledge (المعرفة، للقائد وحده)، و bridge (جسر الوكلاء، للقائد وحده)، و task (المهام والأهداف، للقائد وحده)، و second-factor-gate (بوابة المصادقة الثنائية)
+    │   │       └── 📁 public\                  # index.html، styles.css، app.js، hologram.js، graph-view.js (مخطط المعرفة بالقوى، بلا مكتبة)، agent-bridge-view.js (لوحة جسر الوكلاء)، tasks-view.js (قسم المهام)، icon.svg (CSP صارمة: الملفات المسموحة في STATIC_ASSETS)
     │   │
     │   ├── 📁 shared\                          # [SHARED] لا يعتمد على أي طبقة أخرى
     │   │   ├── 📄 types.ts
@@ -198,7 +202,8 @@
         ├── 📄 34-knowledge-assistant.test.ts   # المساعد يجيب من المعرفة في وضع القائد وحده
         ├── 📄 35-knowledge-ui.test.ts          # واجهة المعرفة: التصفية، ورسم القوى على 1500 عقدة، والمسارات، والصفحة
         ├── 📄 36-agent-bridge.test.ts          # جسر الوكلاء: النمطان، والقواعد، والهوية و MCP، والتشفير والنسخ، والمسارات
-        └── 📄 37-ui-architecture.test.ts       # دستور الواجهة (docs/18): أبواب الإعدادات، والبيت الواحد، ولا نموذج داخل نموذج
+        ├── 📄 37-ui-architecture.test.ts       # دستور الواجهة (docs/18): أبواب الإعدادات، والبيت الواحد، ولا نموذج داخل نموذج
+        └── 📄 38-tasks.test.ts                 # المهام والأهداف: التكرار، والإنجازات، والقوائم، والأهداف، والتشفير، والمزامنة، والمسارات
 ```
 
 ---
@@ -220,6 +225,7 @@
 | النسخ الاحتياطية | `data/encrypted-backups/` (+ مجلد إضافي اختياري) | ❌ |
 | المشاريع والدخل والفواتير | `config/settings.json` و `Obsidian-Vault/02-Projects/` | ❌ |
 | المعرفة المترابطة (العُقد والعلاقات والاقتراحات) | `data/knowledge/` (مشفّرة بمفتاح المعرفة)، ونسخة المفتاح المحلية `data/knowledge/device-key.json` (لا تُزامَن ولا تُنسخ) | ❌ |
+| المهام والأهداف وسجل الإنجازات | `data/tasks/` (مشفّرة بمفتاح مشتق من مفتاح المعرفة، وتُزامَن منذ 4.4.0) | ❌ |
 | جسر الوكلاء (الوكلاء والخيوط والضوابط والجولات) | `data/agent-bridge/` (مشفّرة بمفتاح مشتق من مفتاح المعرفة، محلية لا تُزامَن في 4.2.0) | ❌ |
 | المعرفة المُصدَّرة إلى Obsidian (بالاختيار) | `Obsidian-Vault/05-Knowledge/` (نص غير مشفّر) | ❌ |
 | المحادثات المؤرشفة والذاكرة | `Obsidian-Vault/03-AI-Shared-Memory/*-Sessions/` و `Memory-Stream.md` و `data/ai-memory-store.json` | ❌ |

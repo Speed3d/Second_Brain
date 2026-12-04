@@ -199,6 +199,7 @@
     }
     if (view === 'settings') requireSettingsAuth();
     if (view === 'command') loadDecisions();
+    if (view === 'tasks') loadTasksView();
     if (view === 'sync') loadSync();
     if (view === 'knowledge') loadKnowledgeView();
     if (view === 'knowledge') loadKnowledge();
@@ -322,7 +323,7 @@
   /** اسم مفهوم لنوع السجل في المزامنة */
   function syncRecordLabel(key) {
     const kind = key.split(':')[0];
-    return ({ obs: '📄 ملف Obsidian: ', secret: '🔑 سرّ في الخزنة ', memory: '🧠 سجل ذاكرة ', project: '📁 مشروع ', conv: '💬 محادثة ', flog: '📝 سجل الطوارئ ', branding: '🪪 الهوية', vaultkeys: '🔐 مفاتيح الخزنة' })[kind] || key;
+    return ({ obs: '📄 ملف Obsidian: ', secret: '🔑 سرّ في الخزنة ', memory: '🧠 سجل ذاكرة ', project: '📁 مشروع ', conv: '💬 محادثة ', flog: '📝 سجل الطوارئ ', branding: '🪪 الهوية', vaultkeys: '🔐 مفاتيح الخزنة', know: '🧠 معرفة ', task: '✅ مهمة أو هدف ' })[kind] || key;
   }
 
   function syncRecordPath(key) {
@@ -501,8 +502,14 @@
     decisionsBusy = true;
     const items = [];
     try {
-      const [bridgeState, knowledge] = await Promise.all([api('/api/bridge/state').catch(() => null), api('/api/knowledge/status').catch(() => null)]);
+      const [bridgeState, knowledge, tasks] = await Promise.all([
+        api('/api/bridge/state').catch(() => null),
+        api('/api/knowledge/status').catch(() => null),
+        api('/api/tasks/summary').catch(() => null),
+      ]);
       if (bridgeState) setBridgeBadge(bridgeState.pendingCount);
+      if (tasks) setTasksBadge(tasks.overdue);
+      if (tasks && tasks.overdue) items.push({ icon: '⏰', text: 'مهام متأخرة', count: tasks.overdue, go: () => setView('tasks') });
       if (bridgeState && bridgeState.pendingCount) items.push({ icon: '🌉', text: 'جولات في الجسر تنتظر موافقتك', count: bridgeState.pendingCount, go: () => setView('bridge') });
       if (knowledge && knowledge.pendingReview) items.push({ icon: '🧾', text: 'اقتراحات في قائمة مراجعة المعرفة', count: knowledge.pendingReview, go: () => openKnowledgeTab('review') });
       const s = state.sync;
@@ -988,6 +995,7 @@
       if (state.view === 'knowledge') loadKnowledgeView();
       if (state.view === 'bridge') loadBridgeView();
       else loadBridgeBadge();
+      if (state.view === 'tasks') loadTasksView();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
@@ -1477,6 +1485,48 @@
           )
         : [el('p', { className: 'muted small', text: 'لا اقتراحات تنتظر مراجعتك.' })])
     );
+  }
+
+  // ===================== 4.4.0: قسم «✅ المهام» =====================
+  const tasksUi = { view: null };
+
+  /** شارة الشريط الجانبي: عدد المهام المتأخرة */
+  function setTasksBadge(count) {
+    const b = $('#tasksNavBadge');
+    if (!b) return;
+    b.textContent = String(count || 0);
+    b.hidden = !count;
+  }
+
+  async function loadTasksView() {
+    const ok = isCommander();
+    showWhen($('#tasksBody'), ok);
+    showWhen($('#tasksLockedNote'), !ok);
+    if (!ok) {
+      if (tasksUi.view) tasksUi.view.clear();
+      setTasksBadge(0);
+      return;
+    }
+    if (!tasksUi.view && window.SBTasksView) {
+      tasksUi.view = window.SBTasksView.create($('#tasksBody'), {
+        el: el,
+        api: api,
+        button: button,
+        toast: toast,
+        busy: busy,
+        formatDate: formatDateAr,
+        panelTabs: panelTabs,
+        showPanelTab: showPanelTab,
+        onState: (d) => setTasksBadge(d.summary.overdue),
+      });
+      showPanelTab('tasks', store.get('tab.tasks', 'list'), false);
+    }
+    if (!tasksUi.view) return;
+    try {
+      await tasksUi.view.load();
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
   }
 
   // ===================== 4.2.0: لوحة «🌉 جسر الوكلاء» =====================

@@ -20,6 +20,7 @@ import { loadSystemConfig, resolveDefaultConfigPath, resolveSettingsPath } from 
 import { logSystemInfo } from '../../core/logger.ts';
 import { listKnowledgeFiles } from '../knowledge/knowledge-store.ts';
 import { listBridgeFiles } from '../agent-bridge/bridge-store.ts';
+import { listTaskFiles } from '../tasks/task-store.ts';
 import { hasMainDataKey, isFamilyVaultFile, openVaultKeys, readVaultFile, resolveFamilyKey, type UnlockedVault, type VaultKeyEnvelopes } from '../vault/vault-manager.ts';
 
 /** بادئة ولاحقة اسم ملف النسخة الاحتياطية */
@@ -101,7 +102,9 @@ export function isExpectedBackupEntry(rel: string): boolean {
     /(^|\/)data\/family-log\/flog-[0-9]{13}-[a-f0-9]{8}\.enc\.json$/.test(rel) ||
     /(^|\/)data\/knowledge\/(nodes\/K-[A-Za-z0-9-]{1,160}|edges\/E-[a-f0-9]{24}|review\/R-[A-Za-z0-9-]{1,160})\.enc\.json$/.test(rel) ||
     // 4.2.0: جسر الوكلاء
-    /(^|\/)data\/agent-bridge\/(agents\/A-[a-z0-9][a-z0-9-]{1,39}|threads\/T-[a-f0-9]{12}|charters\/C-[a-f0-9]{12}-v[0-9]{1,4}|messages\/M-[a-f0-9]{16})\.enc\.json$/.test(rel)
+    /(^|\/)data\/agent-bridge\/(agents\/A-[a-z0-9][a-z0-9-]{1,39}|threads\/T-[a-f0-9]{12}|charters\/C-[a-f0-9]{12}-v[0-9]{1,4}|messages\/M-[a-f0-9]{16})\.enc\.json$/.test(rel) ||
+    // 4.4.0: المهام والأهداف وسجل الإنجازات
+    /(^|\/)data\/tasks\/(tasks\/TS-[a-f0-9]{12}|goals\/GL-[a-f0-9]{12}|done\/AC-[a-f0-9]{16})\.enc\.json$/.test(rel)
   );
 }
 
@@ -144,6 +147,8 @@ export function createEncryptedSystemBackup(
   for (const f of listKnowledgeFiles(path.join(config.paths.rootDir, 'Second-Brain-System', 'data', 'knowledge'))) addFile(f.file);
   // 4.2.0: جسر الوكلاء (مختوم بمفتاح مشتقّ من مفتاح المعرفة)، في الحمولة الكاملة وحدها
   for (const f of listBridgeFiles(path.join(config.paths.rootDir, 'Second-Brain-System', 'data', 'agent-bridge'))) addFile(f.file);
+  // 4.4.0: المهام (مختومة بمفتاح مشتق من مفتاح المعرفة)، في الحمولة الكاملة وحدها
+  for (const f of listTaskFiles(path.join(config.paths.rootDir, 'Second-Brain-System', 'data', 'tasks'))) addFile(f.file);
   // 3.1.0: سجل خطوات الطوارئ
   const familyLogDir = path.join(config.paths.rootDir, 'Second-Brain-System', 'data', 'family-log');
   if (fs.existsSync(familyLogDir)) {

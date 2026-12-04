@@ -41,6 +41,9 @@ export const AR_COUNT = {
   decision: { one: 'قرار واحد', two: 'قراران', few: 'قرارات', many: 'قراراً', single: 'قرار' },
   // 4.2.0: جسر الوكلاء
   round: { one: 'جولة واحدة', two: 'جولتان', few: 'جولات', many: 'جولة', single: 'جولة' },
+  // 4.4.0: المهام
+  task: { one: 'مهمة واحدة', two: 'مهمتان', few: 'مهام', many: 'مهمة', single: 'مهمة' },
+  achievement: { one: 'إنجاز واحد', two: 'إنجازان', few: 'إنجازات', many: 'إنجازاً', single: 'إنجاز' },
 } satisfies Record<string, ArabicCountForms>;
 
 /**

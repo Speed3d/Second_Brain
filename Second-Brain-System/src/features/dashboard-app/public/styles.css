@@ -501,3 +501,25 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .ptab-btn:hover { color: var(--text); }
 .ptab-btn.is-active { color: var(--text); border-bottom-color: var(--cyan); font-weight: 700; }
 .ptab > .card + .card, .ptab > * + * { margin-top: 14px; }
+
+/* ===================== 4.4.0: المهام والأهداف ===================== */
+.tasks-quick { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.tasks-quick .grow { flex: 1 1 240px; }
+.tasks-quick input[type=text] { width: 100%; }
+.tasks-form { margin-top: 14px; }
+.tasks-group + .tasks-group { margin-top: 16px; }
+.tasks-group h3 { margin: 0 0 6px; font-size: 0.95rem; }
+.tasks-group-overdue h3 { color: var(--rose); }
+.tasks-group-today h3 { color: var(--amber); }
+.task-row { display: flex; gap: 10px; align-items: flex-start; }
+.task-main { flex: 1 1 auto; min-width: 0; }
+.task-title { overflow-wrap: anywhere; }
+.task-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.task-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.task-status { font-size: 0.8rem; padding: 2px 6px; }
+.task-row.is-done .task-title, .goal-item.is-done strong { text-decoration: line-through; opacity: 0.65; }
+.task-check { font-size: 1.05rem; }
+.progress-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.progress { flex: 1 1 auto; height: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.progress > span { display: block; height: 100%; background: var(--green); }
+.goal-children { margin-top: 10px; padding-inline-start: 14px; border-inline-start: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; }

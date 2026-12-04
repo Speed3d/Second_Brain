@@ -14,6 +14,8 @@
  *               - know:node/<id>   عقدة معرفة (4.0.0). المحتوى نصها المنطقي (JSON)، لا الملف المختوم:
  *                 know:edge/<id>   الختم عشوائي، فالعقدة نفسها على جهازين تعطي البصمة نفسها، والدفعة مشفّرة أصلاً.
  *                 know:review/<id> عنصر في قائمة مراجعة المعرفة (4.0.1)، فالموافقة على جهاز تصل إلى الآخر.
+ *               - task:task/<id>   مهمة (4.4.0)، و task:goal/<id> هدف، و task:done/<id> سجل إنجاز. المحتوى منطقي (JSON)
+ *                 كالمعرفة، ويُختم محلياً بمفتاح المهام (TK مشتق من مفتاح المعرفة).
  *               كل سجل محتواه بايتات، وبصمته SHA-256. التطبيق على الجهاز يتم كمعاملة: إن فشل أي سجل
  *               تُعاد السجلات التي تغيّرت إلى ما كانت عليه.
  * ============================================================================
@@ -33,6 +35,7 @@ import { logSystemInfo } from '../../core/logger.ts';
 import type { SyncContext } from './sync-context.ts';
 import { deriveKnowledgeKey, listKnowledgeFiles, openKnowledgeRecord, removeKnowledgeRecord, validateKnowledgeValue, writeKnowledgeValue, type KnowledgeRecordKind } from '../knowledge/knowledge-store.ts';
 import { refreshKnowledgeExport } from '../knowledge/obsidian-export.ts';
+import { deriveTaskKey, listTaskFiles, openTaskRecord, removeTaskRecord, validateTaskValue, writeTaskValue, type TaskRecordKind } from '../tasks/task-store.ts';
 import type { WatchedProjectConfig } from '../../shared/types.ts';
 
 /** ملفات Obsidian الخاصة بواجهة كل جهاز (لا تُزامَن) */
@@ -114,6 +117,10 @@ function knowledgeDir(ctx: SyncContext): string {
   return path.join(ctx.dataDir, 'knowledge');
 }
 
+function tasksDir(ctx: SyncContext): string {
+  return path.join(ctx.dataDir, 'tasks');
+}
+
 /** مفتاح المعرفة من الجلسة، أو null إن لم تكن جلسة قائد (العائلة والخزنة الممسوحة) */
 function knowledgeKeyOf(vault: UnlockedVault): Buffer | null {
   try {
@@ -161,6 +168,15 @@ export function readLocalRecords(ctx: SyncContext, vault: UnlockedVault): Record
     for (const f of listKnowledgeFiles(knowledgeDir(ctx))) {
       try {
         map.set(`know:${f.kind}/${f.id}`, json(openKnowledgeRecord(kk, f.kind, fs.readFileSync(f.file))));
+      } catch {
+        // تالف أو بمفتاح آخر: يبقى على القرص ولا يُنشر
+      }
+    }
+    // 4.4.0: المهام والأهداف وسجل الإنجازات (مفتاحها مشتق من مفتاح المعرفة، فجلسة القائد وحدها)
+    const tk = deriveTaskKey(kk);
+    for (const f of listTaskFiles(tasksDir(ctx))) {
+      try {
+        map.set(`task:${f.kind}/${f.id}`, json(openTaskRecord(tk, f.kind, fs.readFileSync(f.file))));
       } catch {
         // تالف أو بمفتاح آخر: يبقى على القرص ولا يُنشر
       }
@@ -357,6 +373,26 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     }
   }
 
+  // 4.4.0: المهام: يُتحقق من كل سجل، ثم يُختم بمفتاح المهام. المعرّف في المفتاح يجب أن يطابق المحتوى
+  const taskWrites = byKind.get('task') ?? [];
+  if (taskWrites.length) {
+    const kk = knowledgeKeyOf(vault);
+    if (!kk) throw new Error('سجلات المهام تحتاج جلسة القائد.');
+    const tk = deriveTaskKey(kk);
+    for (const w of taskWrites) {
+      const m = /^(task|goal|done)\/(.+)$/.exec(recordId(w.key));
+      if (!m) throw new Error(`مفتاح مهام غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
+      const kind = m[1] as TaskRecordKind;
+      if (w.content === null) {
+        removeTaskRecord(kind, m[2], tasksDir(ctx));
+        continue;
+      }
+      const value = validateTaskValue(kind, JSON.parse(w.content.toString('utf8')) as unknown);
+      if (value.id !== m[2]) throw new Error('سجل مهام لا يطابق معرّفه في سجل المزامنة.');
+      writeTaskValue(tk, kind, value, tasksDir(ctx));
+    }
+  }
+
   // 4.0.3: معرفة أو مشاريع وصلت من جهاز آخر ← تحديث التصدير إلى Obsidian هنا (المحتوى حتمي، فيطابق ما كتبه الآخر)
   if (knowWrites.length || projectWrites.length) {
     const kk = knowledgeKeyOf(vault);
@@ -368,7 +404,7 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
   }
 
   for (const kind of byKind.keys()) {
-    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know'].includes(kind)) {
+    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know', 'task'].includes(kind)) {
       throw new Error(`نوع سجل غير معروف: ${kind}`);
     }
   }

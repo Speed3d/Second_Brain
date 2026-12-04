@@ -49,6 +49,7 @@ import { runKnowledgeAssistantTests } from './34-knowledge-assistant.test.ts';
 import { runKnowledgeUiTests } from './35-knowledge-ui.test.ts';
 import { runAgentBridgeTests } from './36-agent-bridge.test.ts';
 import { runUiArchitectureTests } from './37-ui-architecture.test.ts';
+import { runTasksTests } from './38-tasks.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -244,6 +245,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '37. اختبارات دستور الواجهة (أبواب الإعدادات السبعة وكل ضبط في بابه وبيت واحد، ولا نموذج داخل نموذج، والشريط الجانبي بلا «الربط»، ومنطق الأبواب، والحفظ بكل الأبواب عبر HTTP)',
       file: 'tests/37-ui-architecture.test.ts',
       runner: runUiArchitectureTests,
+    },
+    {
+      name: '38. اختبارات المهام والأهداف (التكرار، والإنجاز إلى سجل الإنجازات والمتكررة إلى موعدها التالي، والقوائم، والأهداف ونسبة التقدّم، والتشفير والنسخ، والمزامنة بين جهازين، والمسارات للقائد وحده)',
+      file: 'tests/38-tasks.test.ts',
+      runner: runTasksTests,
     },
   ];
 

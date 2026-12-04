@@ -108,6 +108,9 @@ export async function runUiArchitectureTests(): Promise<string[]> {
   assert.ok(!html.includes('data-panel="connect"'), 'ولا قسم «الربط»');
   assert.ok(nav.includes('data-view="settings"'), 'الإعدادات في الشريط');
   for (const v of ['command', 'projects', 'vault', 'knowledge', 'bridge', 'emergency']) assert.ok(nav.includes(`data-view="${v}"`), `«${v}» في الشريط`);
+  // 4.4.0: «✅ المهام» ثالثاً في الشريط (docs/18 القسم 3.1)
+  const order = [...nav.matchAll(/data-view="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['command', 'projects', 'tasks', 'vault', 'knowledge', 'bridge', 'emergency', 'settings'], 'الشريط الجانبي بالترتيب: 8 أقسام مع المهام');
   // أقسام الاستعمال بلا ضبط: الخزنة بلا Passkeys ومفاتيح API، والجسر بلا سجل الوكلاء
   const vault = html.slice(html.indexOf('data-panel="vault"'), html.indexOf('data-panel="knowledge"'));
   assert.ok(vault.length > 100, 'قسم الخزنة يسبق المعرفة');

@@ -15,6 +15,7 @@
   <script src="/assets/hologram.js" defer></script>
   <script src="/assets/graph-view.js" defer></script>
   <script src="/assets/agent-bridge-view.js" defer></script>
+  <script src="/assets/tasks-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -52,6 +53,7 @@
     <nav class="sidebar" aria-label="أقسام البرنامج">
       <button type="button" class="nav-btn is-active" data-action="view" data-view="command" aria-current="page"><span aria-hidden="true">🎙️</span><span>القيادة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="projects"><span aria-hidden="true">📡</span><span>المشاريع</span></button>
+      <button type="button" class="nav-btn" data-action="view" data-view="tasks"><span aria-hidden="true">✅</span><span>المهام</span><span class="badge danger" id="tasksNavBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="vault"><span aria-hidden="true">🔐</span><span>الخزنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🧠</span><span>المعرفة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
@@ -117,6 +119,13 @@
             <p class="small muted" id="providerLine">جاري التحقق من مزوّدي الذكاء…</p>
           </div>
         </div>
+      </section>
+
+      <!-- المهام والأهداف (4.4.0، docs/12 القسم 3.4): للقائد وحده، مبني بقواعد docs/18 -->
+      <section class="view" data-panel="tasks" aria-labelledby="h-tasks" hidden>
+        <div class="view-head"><h1 id="h-tasks">✅ المهام والأهداف</h1></div>
+        <div class="empty-state" id="tasksLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض مهامك (مشفّرة بمفتاحك).</div>
+        <div data-commander-only data-shown-when="0" id="tasksBody" hidden></div>
       </section>
 
       <!-- المشاريع -->

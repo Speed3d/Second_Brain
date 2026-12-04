@@ -41,6 +41,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   'hologram.js': 'text/javascript; charset=utf-8',
   'graph-view.js': 'text/javascript; charset=utf-8', // 4.1.0: مخطط المعرفة
   'agent-bridge-view.js': 'text/javascript; charset=utf-8', // 4.2.0: جسر الوكلاء
+  'tasks-view.js': 'text/javascript; charset=utf-8', // 4.4.0: المهام والأهداف
   'icon.svg': 'image/svg+xml',
 };
 
