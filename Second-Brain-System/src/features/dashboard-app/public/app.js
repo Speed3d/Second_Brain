@@ -817,6 +817,8 @@
       ]),
       projectSection('🧭 الخلاصة: ماذا يخدم وكيف يعمل', [summaryBox, el('div', { className: 'card-actions', children: [genBtn] })]),
       ...(commander ? [projectSection('📤 المعرفة في Obsidian', [knowledgeExportToggle(p)])] : []),
+      // 4.4.1: لوحة Kanban لمهام هذا المشروع
+      ...(commander ? [projectSection('✅ مهام المشروع', [el('p', { className: 'small muted', text: 'مهام هذا المشروع على لوحة: للتنفيذ، وقيد العمل، وبانتظار، ومنجزة.' }), el('div', { className: 'card-actions', children: [button('🗂️ لوحة مهامه', 'btn-sm', () => openTasksBoard(p.id))] })])] : []),
     ];
     const runAndGit = [
       el('div', {
@@ -1488,7 +1490,15 @@
   }
 
   // ===================== 4.4.0: قسم «✅ المهام» =====================
-  const tasksUi = { view: null };
+  const tasksUi = { view: null, focus: null };
+
+  /** 4.4.1: فتح «✅ المهام» على لوحة مشروع */
+  function openTasksBoard(projectId) {
+    tasksUi.focus = projectId;
+    store.set('tab.tasks', 'board');
+    if (tasksUi.view) showPanelTab('tasks', 'board', true);
+    setView('tasks');
+  }
 
   /** شارة الشريط الجانبي: عدد المهام المتأخرة */
   function setTasksBadge(count) {
@@ -1522,6 +1532,10 @@
       showPanelTab('tasks', store.get('tab.tasks', 'list'), false);
     }
     if (!tasksUi.view) return;
+    if (tasksUi.focus !== null) {
+      tasksUi.view.focusProject(tasksUi.focus);
+      tasksUi.focus = null;
+    }
     try {
       await tasksUi.view.load();
     } catch (err) {

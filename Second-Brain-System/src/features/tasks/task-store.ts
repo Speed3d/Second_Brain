@@ -2,11 +2,11 @@
  * ============================================================================
  * الملف: src/features/tasks/task-store.ts
  * القسم: Features -> Tasks (التخزين المشفّر، الإصدار 4.4.0)
- * Hint بالعربي: كل مهمة وهدف وإنجاز ملف مستقل مختوم بمفتاح المهام (TK):
- *                 data/tasks/{tasks,goals,done}/<id>.enc.json
+ * Hint بالعربي: كل مهمة وهدف وإنجاز وعقدة تطور (4.4.1) ملف مستقل مختوم بمفتاح المهام (TK):
+ *                 data/tasks/{tasks,goals,done,growth}/<id>.enc.json
  *               TK = HKDF-SHA256(KK, 'second-brain/tasks/v1'): مشتق من مفتاح المعرفة، فالجهازان يحصلان عليه نفسه
  *               بلا مزامنة له، ومفصول تشفيرياً عن المعرفة. والملف لا يكشف عنواناً ولا حالة بلا المفتاح.
- *               تُزامَن بالمحتوى المنطقي (task:task/<id> و task:goal/<id> و task:done/<id>)، وتدخل النسخة الكاملة.
+ *               تُزامَن بالمحتوى المنطقي (task:task/<id> و task:goal/<id> و task:done/<id> و task:growth/<id>)، وتدخل النسخة الكاملة.
  * ============================================================================
  */
 
@@ -17,18 +17,18 @@ import type { SealedData } from '../../shared/types.ts';
 import { openWithKey, sealWithKey } from '../../core/crypto-engine.ts';
 import { loadSystemConfig } from '../../core/config-manager.ts';
 import { ensureDirectoryExists, removePathSync, writeFileAtomic } from '../../shared/file-helpers.ts';
-import { validateDone, validateGoal, validateTask, type DoneRecord, type GoalRecord, type TaskRecord } from './task-types.ts';
+import { validateDone, validateGoal, validateGrowth, validateTask, type DoneRecord, type GoalRecord, type GrowthRecord, type TaskRecord } from './task-types.ts';
 
 const TK_INFO = Buffer.from('second-brain/tasks/v1');
 const FILE_FORMAT = 'second-brain-tasks';
 
-export type TaskRecordKind = 'task' | 'goal' | 'done';
-export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done'];
-const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done' };
-const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-' };
-export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16})\.enc\.json$/;
+export type TaskRecordKind = 'task' | 'goal' | 'done' | 'growth';
+export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done', 'growth'];
+const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done', growth: 'growth' };
+const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-', growth: 'GR-' };
+export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16}|GR-[a-f0-9]{12})\.enc\.json$/;
 
-type TaskValue = TaskRecord | GoalRecord | DoneRecord;
+type TaskValue = TaskRecord | GoalRecord | DoneRecord | GrowthRecord;
 
 interface TaskFile {
   format: typeof FILE_FORMAT;
@@ -40,6 +40,7 @@ export interface TaskData {
   tasks: Map<string, TaskRecord>;
   goals: Map<string, GoalRecord>;
   done: Map<string, DoneRecord>;
+  growth: Map<string, GrowthRecord>;
   unreadable: number;
 }
 
@@ -64,6 +65,7 @@ function fileFor(dir: string, kind: TaskRecordKind, id: string): string {
 export function validateTaskValue(kind: TaskRecordKind, value: unknown): TaskValue {
   if (kind === 'task') return validateTask(value);
   if (kind === 'goal') return validateGoal(value);
+  if (kind === 'growth') return validateGrowth(value);
   return validateDone(value);
 }
 
@@ -115,13 +117,14 @@ export function listTaskFiles(dir: string = resolveTasksDir()): Array<{ kind: Ta
  * Hint بالعربي: قراءة المهام كلها بمفتاحها. ملف لا يُفتح يُعدّ ولا يُسقط القراءة.
  */
 export function readTasks(tk: Buffer, dir: string = resolveTasksDir()): TaskData {
-  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), unreadable: 0 };
+  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), growth: new Map(), unreadable: 0 };
   for (const f of listTaskFiles(dir)) {
     try {
       const value = openTaskRecord(tk, f.kind, fs.readFileSync(f.file));
       if (value.id !== f.id) throw new Error('اسم الملف لا يطابق المعرّف');
       if (f.kind === 'task') data.tasks.set(value.id, value as TaskRecord);
       else if (f.kind === 'goal') data.goals.set(value.id, value as GoalRecord);
+      else if (f.kind === 'growth') data.growth.set(value.id, value as GrowthRecord);
       else data.done.set(value.id, value as DoneRecord);
     } catch {
       data.unreadable += 1;

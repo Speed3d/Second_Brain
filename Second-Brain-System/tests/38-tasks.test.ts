@@ -20,7 +20,7 @@ import { startSecondBrainDesktopServer } from '../src/features/dashboard-app/des
 import { resetSessionStateForTests } from '../src/features/dashboard-app/session-manager.ts';
 import { createEncryptedSystemBackup, isExpectedBackupEntry, openEncryptedBackup } from '../src/features/family-emergency/backup-service.ts';
 import { deriveKnowledgeKey } from '../src/features/knowledge/knowledge-store.ts';
-import { runSyncCycle, MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
+import { runSyncCycle, compareSemver, MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
 import type { SyncContext } from '../src/features/sync/sync-context.ts';
 import { deriveTaskKey, listTaskFiles, readTasks, resolveTasksDir } from '../src/features/tasks/task-store.ts';
 import { completeTask, deleteGoal, deleteTask, goalProgress, groupOf, groupTasks, reopenTask, saveGoal, saveTask, setTaskStatus, taskSummary } from '../src/features/tasks/task-service.ts';
@@ -214,7 +214,7 @@ export async function runTasksTests(): Promise<string[]> {
     passedChecks.push('اختبار تشفير المهام ونسخها (لا عنوان ولا ملاحظة مقروءة في ملفاتها، ومفتاحها غير مفتاح المعرفة ولا يفتحها هذا، والنسخة الكاملة تحملها والعائلية لا، ومسارات الاستعادة المسموحة فقط) بنجاح.');
 
     // ===================== 6. المزامنة بين جهازين =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '4.4.0', 'الحد الأدنى للمزامنة 4.4.0 (نوع سجل جديد)');
+    assert.ok(compareSemver(MIN_SYNC_APP_VERSION, '4.4.0') >= 0, 'الحد الأدنى للمزامنة 4.4.0 أو أعلى (نوع سجل جديد)');
     const syncRoot = path.join(base, 'Drive', 'Second-Brain-Sync');
     fs.mkdirSync(syncRoot, { recursive: true });
     const seed = path.join(base, 'seed', 'vault.aes256.json');

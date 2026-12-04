@@ -44,6 +44,10 @@ export const AR_COUNT = {
   // 4.4.0: المهام
   task: { one: 'مهمة واحدة', two: 'مهمتان', few: 'مهام', many: 'مهمة', single: 'مهمة' },
   achievement: { one: 'إنجاز واحد', two: 'إنجازان', few: 'إنجازات', many: 'إنجازاً', single: 'إنجاز' },
+  // 4.4.1: التطور الشخصي
+  area: { one: 'مجال واحد', two: 'مجالان', few: 'مجالات', many: 'مجالاً', single: 'مجال' },
+  skill: { one: 'مهارة واحدة', two: 'مهارتان', few: 'مهارات', many: 'مهارة', single: 'مهارة' },
+  time: { one: 'مرة واحدة', two: 'مرتين', few: 'مرات', many: 'مرة', single: 'مرة' },
 } satisfies Record<string, ArabicCountForms>;
 
 /**

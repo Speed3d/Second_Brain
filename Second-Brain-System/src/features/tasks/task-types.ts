@@ -1,8 +1,10 @@
 /**
  * ============================================================================
  * الملف: src/features/tasks/task-types.ts
- * القسم: Features -> Tasks (المهام والأهداف، الإصدار 4.4.0 — docs/12 القسم 3.4)
- * Hint بالعربي: أنواع المهام والأهداف وسجل الإنجازات، والتحقق منها، وحساب التكرار (دوال نقية بلا قرص):
+ * القسم: Features -> Tasks (المهام والأهداف، الإصدار 4.4.0، والتطور الشخصي 4.4.1 — docs/12 القسم 3.4)
+ * Hint بالعربي: أنواع المهام والأهداف وسجل الإنجازات وعُقد التطور، والتحقق منها، وحساب التكرار (دوال نقية بلا قرص):
+ *               - التطور الشخصي (4.4.1): «مجال تعلّم» يضم «مهارات»، ولكل مهارة مستواها الحالي والمستهدف (0–5).
+ *                 المهمة والهدف والإنجاز ترتبط بمهارة (skillId)، فيُحسب تمرّن المهارة من سجل الإنجازات.
  *               - التواريخ أيام بصيغة YYYY-MM-DD (بلا ساعة)، و«اليوم» بتوقيت الجهاز (localDay).
  *               - المتكررة (قرار القائد): الإنجاز يُسجَّل، والمهمة نفسها تنتقل إلى موعدها التالي بعد اليوم.
  * ============================================================================
@@ -24,7 +26,15 @@ export type GoalLevel = (typeof GOAL_LEVELS)[number];
 export const GOAL_STATUSES = ['active', 'done', 'dropped'] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
+export const GROWTH_KINDS = ['area', 'skill'] as const;
+export type GrowthKind = (typeof GROWTH_KINDS)[number];
+export const GROWTH_KIND_LABELS_AR: Record<GrowthKind, string> = { area: 'مجال تعلّم', skill: 'مهارة' };
+export const GROWTH_STATUSES = ['active', 'archived'] as const;
+export type GrowthStatus = (typeof GROWTH_STATUSES)[number];
+export const SKILL_LEVEL_MAX = 5;
+
 export const TASK_ID = /^TS-[a-f0-9]{12}$/;
+export const GROWTH_ID = /^GR-[a-f0-9]{12}$/;
 export const GOAL_ID = /^GL-[a-f0-9]{12}$/;
 export const DONE_ID = /^AC-[a-f0-9]{16}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,6 +65,8 @@ export interface TaskRecord {
   waitingFor: string;
   projectId: string | null;
   goalId: string | null;
+  /** 4.4.1: المهارة التي تنمّيها */
+  skillId: string | null;
   /** القرار الذي أنتجها (عقدة في المعرفة) */
   decisionId: string | null;
   doneCount: number;
@@ -73,6 +85,8 @@ export interface GoalRecord {
   period: string;
   parentId: string | null;
   projectId: string | null;
+  /** 4.4.1: المهارة التي يخدمها */
+  skillId: string | null;
   status: GoalStatus;
   createdAt: string;
   updatedAt: string;
@@ -85,10 +99,30 @@ export interface DoneRecord {
   title: string;
   projectId: string | null;
   goalId: string | null;
+  /** 4.4.1: المهارة (فيُعدّ الإنجاز تمرّناً لها) */
+  skillId: string | null;
   /** الموعد الذي أُنجز (للمتكررة: موعد هذه المرة) */
   occurrence: string | null;
   recurring: boolean;
   completedAt: string;
+}
+
+/**
+ * 4.4.1: عقدة تطور شخصي: «مجال تعلّم» (area) أو «مهارة» (skill) تحت مجال.
+ * المستوى للمهارة وحدها: الحالي (level) والمستهدف (target)، من 0 إلى 5 بتقدير القائد.
+ */
+export interface GrowthRecord {
+  id: string;
+  kind: GrowthKind;
+  title: string;
+  notes: string;
+  /** للمهارة: مجالها (اختياري). المجال بلا أب */
+  areaId: string | null;
+  level: number;
+  target: number;
+  status: GrowthStatus;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ===================== التواريخ =====================
@@ -251,6 +285,7 @@ export function validateTask(v: unknown): TaskRecord {
     waitingFor: text(o.waitingFor, 'تنتظر', TASK_LIMITS.person).trim(),
     projectId: optProject(o.projectId),
     goalId: optId(o.goalId, GOAL_ID, 'الهدف'),
+    skillId: optId(o.skillId, GROWTH_ID, 'المهارة'),
     decisionId: optId(o.decisionId, KNOWLEDGE_NODE, 'القرار'),
     doneCount,
     lastDoneAt: o.lastDoneAt === null || o.lastDoneAt === undefined ? null : iso(o.lastDoneAt, 'آخر إنجاز'),
@@ -277,6 +312,7 @@ export function validateGoal(v: unknown): GoalRecord {
     period,
     parentId,
     projectId: optProject(o.projectId),
+    skillId: optId(o.skillId, GROWTH_ID, 'المهارة'),
     status: oneOf(o.status ?? 'active', GOAL_STATUSES, 'حالة الهدف'),
     createdAt: iso(o.createdAt, 'الإنشاء'),
     updatedAt: iso(o.updatedAt, 'التحديث'),
@@ -293,8 +329,39 @@ export function validateDone(v: unknown): DoneRecord {
     title: text(o.title, 'عنوان الإنجاز', TASK_LIMITS.title, true).trim(),
     projectId: optProject(o.projectId),
     goalId: optId(o.goalId, GOAL_ID, 'الهدف'),
+    skillId: optId(o.skillId, GROWTH_ID, 'المهارة'),
     occurrence: optDay(o.occurrence, 'الموعد'),
     recurring: o.recurring === true,
     completedAt: iso(o.completedAt, 'وقت الإنجاز'),
+  };
+}
+
+function levelOf(v: unknown, what: string): number {
+  const n = v === undefined || v === null || v === '' ? 0 : Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > SKILL_LEVEL_MAX) throw new Error(`${what} من 0 إلى ${SKILL_LEVEL_MAX}.`);
+  return n;
+}
+
+/** 4.4.1: عقدة التطور. المجال بلا مجال أب ولا مستوى، والمهارة تحت مجال (اختياري) بمستواها */
+export function validateGrowth(v: unknown): GrowthRecord {
+  const o = obj(v, 'عقدة التطور');
+  if (typeof o.id !== 'string' || !GROWTH_ID.test(o.id)) throw new Error('معرّف عقدة التطور غير صالح.');
+  const kind = oneOf(o.kind, GROWTH_KINDS, 'نوع العقدة');
+  const areaId = optId(o.areaId, GROWTH_ID, 'المجال');
+  if (kind === 'area' && areaId) throw new Error('المجال لا يكون تحت مجال آخر.');
+  if (areaId === o.id) throw new Error('العقدة لا تكون تحت نفسها.');
+  const level = kind === 'skill' ? levelOf(o.level, 'المستوى الحالي') : 0;
+  const target = kind === 'skill' ? levelOf(o.target ?? SKILL_LEVEL_MAX, 'المستوى المستهدف') : 0;
+  return {
+    id: o.id,
+    kind,
+    title: text(o.title, kind === 'area' ? 'اسم المجال' : 'اسم المهارة', TASK_LIMITS.title, true).trim(),
+    notes: text(o.notes, 'الملاحظات', TASK_LIMITS.notes),
+    areaId,
+    level,
+    target,
+    status: oneOf(o.status ?? 'active', GROWTH_STATUSES, 'حالة العقدة'),
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+    updatedAt: iso(o.updatedAt, 'التحديث'),
   };
 }

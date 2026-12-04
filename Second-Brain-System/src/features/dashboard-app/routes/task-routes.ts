@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * الملف: src/features/dashboard-app/routes/task-routes.ts
- * القسم: Dashboard App -> Routes (المهام والأهداف وسجل الإنجازات، الإصدار 4.4.0 — docs/12 القسم 3.4)
+ * القسم: Dashboard App -> Routes (المهام والأهداف وسجل الإنجازات 4.4.0، واللوحة والتطور 4.4.1 — docs/12 القسم 3.4)
  * Hint بالعربي: كلها للقائد فقط (requiresSession و commanderOnly): المهام سياقه، ومفتاحها من مفتاح معرفته.
  *               «اليوم» بتوقيت هذا الجهاز (localDay)، ويمكن تمريره (?today=) للاختبار.
  *               - GET  /api/tasks/state?project=   القوائم (المتأخرة، واليوم، وهذا الأسبوع، وتنتظر، ولاحقاً، وبلا موعد)، والأهداف بتقدّمها.
@@ -13,6 +13,10 @@
  *               - POST /api/tasks/status           { id, status: todo | doing | waiting }
  *               - POST /api/tasks/delete           { id } (إنجازاتها تبقى)
  *               - POST /api/goals/save و /api/goals/delete
+ *               - 4.4.1: GET  /api/tasks/board?project=   لوحة Kanban (للتنفيذ، وقيد العمل، وبانتظار، ومنجز).
+ *                        POST /api/tasks/move            { id, to } النقل بين الأعمدة («منجز» إنجاز حقيقي).
+ *                        GET  /api/growth/state          مجالات التعلّم ومهاراتها بإحصاء التمرّن.
+ *                        POST /api/growth/save و /api/growth/delete
  * ============================================================================
  */
 
@@ -20,9 +24,16 @@ import { loadSystemConfig } from '../../../core/config-manager.ts';
 import { deriveKnowledgeKey } from '../../knowledge/knowledge-store.ts';
 import { deriveTaskKey, readTasks, type TaskData } from '../../tasks/task-store.ts';
 import {
+  BOARD_COLUMNS,
+  BOARD_DONE_DAYS,
   GROUP_LABELS_AR,
   GROUPS,
+  boardColumns,
   completeTask,
+  deleteGrowth,
+  moveTask,
+  saveGrowth,
+  skillStats,
   deleteGoal,
   deleteTask,
   goalProgress,
@@ -34,7 +45,21 @@ import {
   setTaskStatus,
   taskSummary,
 } from '../../tasks/task-service.ts';
-import { GOAL_ID, PRIORITY_LABELS_AR, TASK_ID, TASK_STATUS_LABELS_AR, isDay, localDay, type GoalRecord, type Recurrence, type TaskRecord } from '../../tasks/task-types.ts';
+import {
+  GOAL_ID,
+  GROWTH_ID,
+  GROWTH_KIND_LABELS_AR,
+  PRIORITY_LABELS_AR,
+  SKILL_LEVEL_MAX,
+  TASK_ID,
+  TASK_STATUS_LABELS_AR,
+  isDay,
+  localDay,
+  type GoalRecord,
+  type GrowthRecord,
+  type Recurrence,
+  type TaskRecord,
+} from '../../tasks/task-types.ts';
 import { AR_COUNT, countAr } from '../../../shared/arabic-count.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 
@@ -94,6 +119,27 @@ function taskView(data: TaskData, t: TaskRecord, today: string, projects: Map<st
     recurrenceAr: recurrenceAr(t.recurrence),
     projectName: t.projectId ? projects.get(t.projectId) ?? t.projectId : '',
     goalTitle: t.goalId ? data.goals.get(t.goalId)?.title ?? '' : '',
+    skillTitle: t.skillId ? data.growth.get(t.skillId)?.title ?? '' : '',
+  };
+}
+
+/** 4.4.1: مستوى المهارة بالنقاط: ●●●○○ */
+export function levelDots(level: number, max: number = SKILL_LEVEL_MAX): string {
+  return '●'.repeat(Math.max(0, Math.min(level, max))) + '○'.repeat(Math.max(0, max - level));
+}
+
+function growthView(data: TaskData, n: GrowthRecord, today: string): Record<string, unknown> {
+  if (n.kind === 'area') return { ...n, kindAr: GROWTH_KIND_LABELS_AR.area };
+  const stats = skillStats(data, n.id, today);
+  return {
+    ...n,
+    kindAr: GROWTH_KIND_LABELS_AR.skill,
+    levelAr: levelDots(n.level),
+    progress: n.target ? Math.min(100, Math.round((n.level / n.target) * 100)) : 100,
+    areaTitle: n.areaId ? data.growth.get(n.areaId)?.title ?? '' : '',
+    ...stats,
+    practiceAr: stats.practice ? `🏋️ تمرّنت ${countAr(stats.practice, AR_COUNT.time)}${stats.practice30 && stats.practice30 < stats.practice ? ` (${countAr(stats.practice30, AR_COUNT.time)} في آخر 30 يوماً)` : ''}` : '🏋️ لم تتمرّن بعد',
+    openAr: stats.openTasks ? `📋 ${countAr(stats.openTasks, AR_COUNT.task)} مفتوحة` : '',
   };
 }
 
@@ -103,6 +149,7 @@ function goalView(data: TaskData, g: GoalRecord, projects: Map<string, string>):
     ...g,
     progress: goalProgress(data, g.id),
     projectName: g.projectId ? projects.get(g.projectId) ?? g.projectId : '',
+    skillTitle: g.skillId ? data.growth.get(g.skillId)?.title ?? '' : '',
     taskCount: tasks.length,
     openTasks: tasks.filter((t) => t.status !== 'done').length,
     recurringDone: tasks.filter((t) => t.recurrence).reduce((a, t) => a + t.doneCount, 0),
@@ -141,6 +188,10 @@ export function getTaskRoutes(): RouteDefinition[] {
             .slice(0, 20)
             .map((t) => taskView(data, t, today, projects)),
           goals: goals.map((g) => goalView(data, g, projects)),
+          skills: [...data.growth.values()]
+            .filter((n) => n.kind === 'skill' && n.status === 'active')
+            .sort((a, b) => a.title.localeCompare(b.title, 'ar'))
+            .map((n) => ({ id: n.id, title: n.title, areaTitle: n.areaId ? data.growth.get(n.areaId)?.title ?? '' : '' })),
           projects: [...projects].map(([id, name]) => ({ id, name })),
           summary,
           summaryAr: summary.open ? `📋 ${countAr(summary.open, AR_COUNT.task)} مفتوحة${summary.overdue ? `، منها ${countAr(summary.overdue, AR_COUNT.task)} متأخرة` : ''}.` : '✨ لا مهام مفتوحة.',
@@ -168,7 +219,7 @@ export function getTaskRoutes(): RouteDefinition[] {
         sendJson(res, 200, {
           total: all.length,
           summaryAr: all.length ? `🏆 ${countAr(all.length, AR_COUNT.achievement)}.` : 'لا إنجازات بعد.',
-          items: all.slice(0, limit).map((d) => ({ ...d, projectName: d.projectId ? projects.get(d.projectId) ?? d.projectId : '', goalTitle: d.goalId ? data.goals.get(d.goalId)?.title ?? '' : '' })),
+          items: all.slice(0, limit).map((d) => ({ ...d, projectName: d.projectId ? projects.get(d.projectId) ?? d.projectId : '', goalTitle: d.goalId ? data.goals.get(d.goalId)?.title ?? '' : '', skillTitle: d.skillId ? data.growth.get(d.skillId)?.title ?? '' : '' })),
         });
       },
     },
@@ -192,6 +243,7 @@ export function getTaskRoutes(): RouteDefinition[] {
             waitingFor: body.waitingFor,
             projectId: body.projectId,
             goalId: body.goalId,
+            skillId: body.skillId,
             decisionId: body.decisionId,
           })
         );
@@ -246,7 +298,7 @@ export function getTaskRoutes(): RouteDefinition[] {
       ...commander,
       handler: ({ res, body, session }) => {
         if (body.projectId && !projectsMap().has(String(body.projectId))) throw new HttpError(400, 'اختر مشروعاً من الرادار.');
-        const g = run(() => saveGoal(tkOf(session), { id: body.id, title: body.title, notes: body.notes, level: body.level, period: body.period, parentId: body.parentId, projectId: body.projectId, status: body.status }));
+        const g = run(() => saveGoal(tkOf(session), { id: body.id, title: body.title, notes: body.notes, level: body.level, period: body.period, parentId: body.parentId, projectId: body.projectId, skillId: body.skillId, status: body.status }));
         sendJson(res, 200, { ok: true, goal: g, messageAr: body.id ? '✅ حُفظ الهدف.' : '🎯 أُضيف الهدف.' });
       },
     },
@@ -258,6 +310,84 @@ export function getTaskRoutes(): RouteDefinition[] {
         const removed = run(() => deleteGoal(tkOf(session), idOf(body.id, GOAL_ID, 'الهدف')));
         if (!removed) throw new HttpError(404, 'الهدف غير موجود.');
         sendJson(res, 200, { ok: true, messageAr: '🗑️ حُذف الهدف (ومهامه وأهدافه الفرعية تبقى بلا هدف).' });
+      },
+    },
+    // ===================== 4.4.1: لوحة Kanban =====================
+    {
+      method: 'GET',
+      path: '/api/tasks/board',
+      ...commander,
+      handler: ({ res, query, session }) => {
+        const today = todayOf(query);
+        const data = readTasks(tkOf(session));
+        const projects = projectsMap();
+        const project = query.get('project') || null;
+        const cols = boardColumns(data, today, project);
+        sendJson(res, 200, {
+          today,
+          doneDays: BOARD_DONE_DAYS,
+          columns: BOARD_COLUMNS.map((c) => ({ id: c, labelAr: TASK_STATUS_LABELS_AR[c], tasks: cols[c].map((t) => taskView(data, t, today, projects)) })),
+          projects: [...projects].map(([id, name]) => ({ id, name })),
+        });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/tasks/move',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const r = run(() => moveTask(tkOf(session), idOf(body.id, TASK_ID, 'المهمة'), body.to));
+        const messageAr = r.completed
+          ? r.task.recurrence
+            ? `🏆 أُنجزت، وعادت «للتنفيذ» بموعدها التالي ${dayAr(r.task.due)}.`
+            : '🏆 أُنجزت، وسُجّلت في سجل الإنجازات.'
+          : `↔️ نُقلت إلى «${TASK_STATUS_LABELS_AR[r.task.status]}».`;
+        sendJson(res, 200, { ok: true, task: r.task, messageAr });
+      },
+    },
+    // ===================== 4.4.1: التطور الشخصي =====================
+    {
+      method: 'GET',
+      path: '/api/growth/state',
+      ...commander,
+      handler: ({ res, query, session }) => {
+        const today = todayOf(query);
+        const data = readTasks(tkOf(session));
+        const nodes = [...data.growth.values()].sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+        const areas = nodes.filter((n) => n.kind === 'area');
+        const skills = nodes.filter((n) => n.kind === 'skill').map((n) => growthView(data, n, today));
+        const active = skills.filter((s) => s.status === 'active');
+        const practiced = active.reduce((a, s) => a + Number(s.practice30), 0);
+        const parts = [countAr(active.length, AR_COUNT.skill) + ' قيد التطوير'];
+        if (areas.length) parts.unshift(countAr(areas.length, AR_COUNT.area));
+        sendJson(res, 200, {
+          areas: areas.map((a) => growthView(data, a, today)),
+          skills,
+          summaryAr: active.length
+            ? `🌱 ${parts.join('، و')}. ${practiced ? `تمرّنت ${countAr(practiced, AR_COUNT.time)} في آخر 30 يوماً.` : 'لم تتمرّن بعد في آخر 30 يوماً: اربط مهمة بمهارة وأنجزها.'}`
+            : '🌱 لا مهارات بعد. أضف مجال تعلّم ثم مهاراته، واربط بها المهام والأهداف.',
+        });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/growth/save',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const n = run(() =>
+          saveGrowth(tkOf(session), { id: body.id, kind: body.kind, title: body.title, notes: body.notes, areaId: body.areaId, level: body.level, target: body.target, status: body.status })
+        );
+        sendJson(res, 200, { ok: true, node: n, messageAr: body.id ? '✅ حُفظت.' : n.kind === 'area' ? '🌱 أُضيف المجال.' : '🌱 أُضيفت المهارة.' });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/growth/delete',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const removed = run(() => deleteGrowth(tkOf(session), idOf(body.id, GROWTH_ID, 'العقدة')));
+        if (!removed) throw new HttpError(404, 'عقدة التطور غير موجودة.');
+        sendJson(res, 200, { ok: true, messageAr: '🗑️ حُذفت (والمهام والأهداف والإنجازات المرتبطة تبقى بلا مهارة).' });
       },
     },
   ];
