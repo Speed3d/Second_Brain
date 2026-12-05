@@ -62,6 +62,13 @@ import {
 } from '../../tasks/task-types.ts';
 import { AR_COUNT, countAr } from '../../../shared/arabic-count.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
+import { emitAutomationEvent } from '../../automation/event-bus.ts';
+
+/** 4.6.0: إنجاز مهمة بمشروع حدث لقاعدة «انتهاء مهمة» (تقدّم المشروع) */
+function emitTaskCompleted(t: TaskRecord): void {
+  if (!t.projectId) return;
+  emitAutomationEvent({ type: 'task.completed', taskId: t.id, title: t.title, projectId: t.projectId, projectName: projectsMap().get(t.projectId) ?? t.projectId });
+}
 
 function tkOf(session: RouteContext['session']): Buffer {
   return deriveTaskKey(deriveKnowledgeKey(session!.vault.dataKey));
@@ -256,6 +263,7 @@ export function getTaskRoutes(): RouteDefinition[] {
       ...commander,
       handler: ({ res, body, session }) => {
         const r = run(() => completeTask(tkOf(session), idOf(body.id, TASK_ID, 'المهمة')));
+        emitTaskCompleted(r.task);
         sendJson(res, 200, {
           ok: true,
           task: r.task,
@@ -337,6 +345,7 @@ export function getTaskRoutes(): RouteDefinition[] {
       ...commander,
       handler: ({ res, body, session }) => {
         const r = run(() => moveTask(tkOf(session), idOf(body.id, TASK_ID, 'المهمة'), body.to));
+        if (r.completed) emitTaskCompleted(r.task);
         const messageAr = r.completed
           ? r.task.recurrence
             ? `🏆 أُنجزت، وعادت «للتنفيذ» بموعدها التالي ${dayAr(r.task.due)}.`

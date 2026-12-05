@@ -46,6 +46,8 @@ import { getKnowledgeRoutes } from './routes/knowledge-routes.ts';
 import { getBridgeRoutes } from './routes/bridge-routes.ts';
 import { getTaskRoutes } from './routes/task-routes.ts';
 import { getInboxRoutes } from './routes/inbox-routes.ts';
+import { getAlertRoutes } from './routes/alert-routes.ts';
+import { startAutomation } from '../automation/alerts-service.ts';
 import { getStateRoutes } from './routes/state-routes.ts';
 import { getVaultSession, peekActiveVault } from './session-manager.ts';
 
@@ -96,6 +98,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getBridgeRoutes(),
     ...getTaskRoutes(),
     ...getInboxRoutes(),
+    ...getAlertRoutes(),
     ...getMaintenanceRoutes(),
     ...getConversationRoutes(),
     ...getVoiceRoutes(),
@@ -210,6 +213,8 @@ if (process.argv[1] && process.argv[1].endsWith('desktop-server.ts')) {
         console.log(perm.detailAr);
         logSystemInfo('DesktopServer', `صلاحيات مجلد البرنامج مفتوحة: ${perm.broadWriters.join(', ')}`);
       }
+      // 4.6.0: الأتمتة قبل المراقب، فأول فحص يجد معالج الأحداث جاهزاً (والأحداث تنتظر فتح الخزنة)
+      startAutomation(peekActiveVault);
       const watcher = startProjectWatcher(peekActiveVault);
       if (watcher.intervalMinutes) console.log(`👁️  المراقب الدوري يعمل كل ${watcher.intervalMinutes} دقيقة.`);
       // تحميل الصوت العربي عالي الجودة (XTTS) في الخلفية، فيكون جاهزاً لأول رد

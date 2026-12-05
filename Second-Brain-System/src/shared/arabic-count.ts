@@ -48,6 +48,10 @@ export const AR_COUNT = {
   area: { one: 'مجال واحد', two: 'مجالان', few: 'مجالات', many: 'مجالاً', single: 'مجال' },
   skill: { one: 'مهارة واحدة', two: 'مهارتان', few: 'مهارات', many: 'مهارة', single: 'مهارة' },
   time: { one: 'مرة واحدة', two: 'مرتين', few: 'مرات', many: 'مرة', single: 'مرة' },
+  // 4.6.0: الأتمتة والتنبيهات
+  day: { one: 'يوم واحد', two: 'يومان', few: 'أيام', many: 'يوماً', single: 'يوم' },
+  conflict: { one: 'تعارض واحد', two: 'تعارضان', few: 'تعارضات', many: 'تعارضاً', single: 'تعارض' },
+  alert: { one: 'تنبيه واحد', two: 'تنبيهان', few: 'تنبيهات', many: 'تنبيهاً', single: 'تنبيه' },
 } satisfies Record<string, ArabicCountForms>;
 
 /**

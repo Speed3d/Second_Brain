@@ -101,7 +101,13 @@ export interface WatchedProjectConfig {
   summaryAr?: string;
   /** 4.0.3: تصدير معرفة المشروع غير الحساسة إلى Obsidian (05-Knowledge). معطّل افتراضياً، ويُزامَن مع المشروع */
   knowledgeExport?: boolean;
+  /** 4.6.0: حالة المشروع: نشط (الافتراضي، لا يُكتب)، أو متوقف، أو مكتمل. تُزامَن مع المشروع */
+  status?: ProjectStatus;
 }
+
+export const PROJECT_STATUSES = ['active', 'paused', 'completed'] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export const PROJECT_STATUS_LABELS_AR: Record<ProjectStatus, string> = { active: '🟢 نشط', paused: '⏸️ متوقف', completed: '✅ مكتمل' };
 
 /**
  * Hint بالعربي: هيكل البيانات المشفرة بحزمة AES-256-GCM.

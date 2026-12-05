@@ -97,6 +97,7 @@ export function getProjectDetails(project: WatchedProjectConfig): Record<string,
       billingNotes: project.billingNotes,
       summaryAr: project.summaryAr ?? '',
       knowledgeExport: project.knowledgeExport === true,
+      status: project.status ?? 'active',
     },
     report: {
       stack: report.detectedStack,

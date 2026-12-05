@@ -17,6 +17,7 @@ import { scanAndAnalyzeProject } from './project-scanner.ts';
 import { checkWriteAccess } from '../sync/sync-context.ts';
 import { computeCodeChangeMarker, isGeneratedDocsOwner, saveCodeChangeMarker } from '../sync/code-ownership.ts';
 import * as path from 'node:path';
+import { emitAutomationEvent } from '../automation/event-bus.ts';
 
 /**
  * Hint بالعربي: ملخص فحص مشروع واحد.
@@ -65,6 +66,21 @@ export function rescanAllProjects(vault?: UnlockedVault | null): ProjectRescanSu
 }
 
 /**
+ * Hint بالعربي: 4.6.0: أحداث الأتمتة من ملخص الفحص: «تغيّر مشروع»، و«ظهور ملف حساس» (جديد، أو صار مرفوعاً على Git).
+ *               التغييرات يكتبها جهاز واحد (صاحب وثائق المشروع)، فلا يتكرر الحدث على الجهازين. وأسماء الملفات لا تُرسل.
+ */
+export function emitWatcherEvents(summary: ProjectRescanSummary[]): void {
+  for (const s of summary) {
+    if (!s.changes.length || s.changes.every((c) => c.startsWith('أول فحص'))) continue;
+    emitAutomationEvent({ type: 'project.changed', projectId: s.id, projectName: s.name, changes: s.changes });
+    const newFiles = s.changes.find((c) => c.startsWith('ملفات حساسة جديدة:'));
+    const tracked = s.changes.find((c) => c.includes('أصبحت مرفوعة على Git'));
+    const count = (line: string | undefined) => (line ? (line.match(/`[^`]+`/g) ?? []).length || 1 : 0);
+    if (newFiles || tracked) emitAutomationEvent({ type: 'secret.found', projectId: s.id, projectName: s.name, newFiles: count(newFiles), trackedByGit: count(tracked) });
+  }
+}
+
+/**
  * Hint بالعربي: دالة تشغيل المراقب الدوري. المدخلات: دالة تُرجع الخزنة المفتوحة حالياً (أو null).
  *               المخرجات: runNow لتشغيل دورة فوراً، و stop لإيقاف المراقب.
  */
@@ -85,6 +101,7 @@ export function startProjectWatcher(getVault: () => UnlockedVault | null): { run
     try {
       const summary = rescanAllProjects(getVault());
       const changed = summary.filter((s) => s.changes.length).length;
+      emitWatcherEvents(summary);
       let harvestNote = '';
       if (watcher.harvestTranscripts) {
         const h = harvestLocalAITranscripts();

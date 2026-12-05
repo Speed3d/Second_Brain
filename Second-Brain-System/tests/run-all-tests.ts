@@ -55,6 +55,7 @@ import { runTaskSuggestTests } from './40-task-suggest.test.ts';
 import { runInboxTests } from './41-inbox.test.ts';
 import { runInboxAttachmentTests } from './42-inbox-attachments.test.ts';
 import { runInboxAiTests } from './43-inbox-ai.test.ts';
+import { runAutomationAlertsTests } from './44-automation-alerts.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -280,6 +281,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '43. اختبارات «✨ صنّف بالذكاء» في الوارد (الطلب داخل وسم البيانات غير الموثوقة وبلا أسرار ولا بايتات المرفق، والرد المُتحقق منه، والاقتراح فقط بلا اعتماد، واختيار المزوّد لكل جهاز، ومن البداية للنهاية بمزوّد Ollama وهمي)',
       file: 'tests/43-inbox-ai.test.ts',
       runner: runInboxAiTests,
+    },
+    {
+      name: '44. اختبارات الأحداث والقواعد ومركز التنبيهات (القواعد السبع ومستوياتها بلا «تلقائي» والقائمة المقفلة، ووصول كل حدث إلى قاعدته بقالب ثابت، وجمع التكرار، وناقل الأحداث ومصادره، وفحص عمر النسخة، والمزامنة بين جهازين، والمسارات وحالة المشروع)',
+      file: 'tests/44-automation-alerts.test.ts',
+      runner: runAutomationAlertsTests,
     },
   ];
 

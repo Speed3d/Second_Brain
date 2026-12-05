@@ -10,7 +10,8 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { WatchedProjectConfig } from '../../../shared/types.ts';
+import { PROJECT_STATUSES, type ProjectStatus, type WatchedProjectConfig } from '../../../shared/types.ts';
+import { emitAutomationEvent } from '../../automation/event-bus.ts';
 import { registerWatchedProject, unregisterWatchedProject } from '../../../core/config-manager.ts';
 import { generateProjectSummary } from '../../assistant/assistant-engine.ts';
 import { countSecuredFiles, syncProjectWithChanges } from '../../project-indexer/obsidian-sync.ts';
@@ -126,8 +127,13 @@ export function getProjectRoutes(): RouteDefinition[] {
       commanderOnly: true,
       handler: ({ res, params, body }) => {
         const project = requireProject(params[0]);
+        // 4.6.0: الحالة (نشط، أو متوقف، أو مكتمل). غيابها يُبقي القديمة
+        const statusIn = body.status === undefined ? project.status ?? 'active' : body.status;
+        if (!(PROJECT_STATUSES as readonly unknown[]).includes(statusIn)) throw new HttpError(400, 'حالة المشروع: نشط، أو متوقف، أو مكتمل.');
+        const { status: _oldStatus, ...base } = project;
         const updated: WatchedProjectConfig = {
-          ...project,
+          ...base,
+          ...(statusIn === 'active' ? {} : { status: statusIn as ProjectStatus }),
           descriptionAr: readString(body, 'descriptionAr', 2000).trim(),
           wifeSummaryAr: readString(body, 'wifeSummaryAr', 2000).trim(),
           monthlyIncome: readString(body, 'monthlyIncome', 300).trim() || 'غير محدد بعد',
@@ -136,6 +142,8 @@ export function getProjectRoutes(): RouteDefinition[] {
         };
         registerWatchedProject(updated);
         syncProjectWithChanges(updated, scanAndAnalyzeProject(updated));
+        // 4.6.0: وصول المشروع إلى «مكتمل» حدث لقاعدة «اقتراح توثيق الإصدار»
+        if (statusIn === 'completed' && (project.status ?? 'active') !== 'completed') emitAutomationEvent({ type: 'project.completed', projectId: project.id, projectName: project.name });
         sendJson(res, 200, { ok: true, messageAr: '✅ حُفظت معلومات المشروع وحُدّثت وثائقه في Obsidian.' });
       },
     },

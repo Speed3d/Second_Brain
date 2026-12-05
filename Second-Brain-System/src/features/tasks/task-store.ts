@@ -19,17 +19,19 @@ import { loadSystemConfig } from '../../core/config-manager.ts';
 import { ensureDirectoryExists, removePathSync, writeFileAtomic } from '../../shared/file-helpers.ts';
 import { validateDone, validateGoal, validateGrowth, validateTask, type DoneRecord, type GoalRecord, type GrowthRecord, type TaskRecord } from './task-types.ts';
 import { validateInbox, type InboxItem } from '../inbox/inbox-types.ts';
+import { validateAlert, validatePrefs, type AlertRecord, type AutomationPrefs } from '../automation/alert-types.ts';
 
 const TK_INFO = Buffer.from('second-brain/tasks/v1');
 const FILE_FORMAT = 'second-brain-tasks';
 
-export type TaskRecordKind = 'task' | 'goal' | 'done' | 'growth' | 'inbox';
-export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done', 'growth', 'inbox'];
-const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done', growth: 'growth', inbox: 'inbox' };
-const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-', growth: 'GR-', inbox: 'IN-' };
-export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16}|GR-[a-f0-9]{12}|IN-[a-f0-9]{12})\.enc\.json$/;
+// 4.6.0: alert تنبيهات الأتمتة، و pref تفضيلات القواعد (تُزامَن)
+export type TaskRecordKind = 'task' | 'goal' | 'done' | 'growth' | 'inbox' | 'alert' | 'pref';
+export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done', 'growth', 'inbox', 'alert', 'pref'];
+const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done', growth: 'growth', inbox: 'inbox', alert: 'alerts', pref: 'prefs' };
+const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-', growth: 'GR-', inbox: 'IN-', alert: 'AL-', pref: 'PF-' };
+export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16}|GR-[a-f0-9]{12}|IN-[a-f0-9]{12}|AL-[a-f0-9]{12}|PF-[a-z]{2,20})\.enc\.json$/;
 
-type TaskValue = TaskRecord | GoalRecord | DoneRecord | GrowthRecord | InboxItem;
+type TaskValue = TaskRecord | GoalRecord | DoneRecord | GrowthRecord | InboxItem | AlertRecord | AutomationPrefs;
 
 interface TaskFile {
   format: typeof FILE_FORMAT;
@@ -43,6 +45,8 @@ export interface TaskData {
   done: Map<string, DoneRecord>;
   growth: Map<string, GrowthRecord>;
   inbox: Map<string, InboxItem>;
+  alerts: Map<string, AlertRecord>;
+  prefs: Map<string, AutomationPrefs>;
   unreadable: number;
 }
 
@@ -69,6 +73,8 @@ export function validateTaskValue(kind: TaskRecordKind, value: unknown): TaskVal
   if (kind === 'goal') return validateGoal(value);
   if (kind === 'growth') return validateGrowth(value);
   if (kind === 'inbox') return validateInbox(value);
+  if (kind === 'alert') return validateAlert(value);
+  if (kind === 'pref') return validatePrefs(value);
   return validateDone(value);
 }
 
@@ -120,7 +126,7 @@ export function listTaskFiles(dir: string = resolveTasksDir()): Array<{ kind: Ta
  * Hint بالعربي: قراءة المهام كلها بمفتاحها. ملف لا يُفتح يُعدّ ولا يُسقط القراءة.
  */
 export function readTasks(tk: Buffer, dir: string = resolveTasksDir()): TaskData {
-  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), growth: new Map(), inbox: new Map(), unreadable: 0 };
+  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), growth: new Map(), inbox: new Map(), alerts: new Map(), prefs: new Map(), unreadable: 0 };
   for (const f of listTaskFiles(dir)) {
     try {
       const value = openTaskRecord(tk, f.kind, fs.readFileSync(f.file));
@@ -129,6 +135,8 @@ export function readTasks(tk: Buffer, dir: string = resolveTasksDir()): TaskData
       else if (f.kind === 'goal') data.goals.set(value.id, value as GoalRecord);
       else if (f.kind === 'growth') data.growth.set(value.id, value as GrowthRecord);
       else if (f.kind === 'inbox') data.inbox.set(value.id, value as InboxItem);
+      else if (f.kind === 'alert') data.alerts.set(value.id, value as AlertRecord);
+      else if (f.kind === 'pref') data.prefs.set(value.id, value as AutomationPrefs);
       else data.done.set(value.id, value as DoneRecord);
     } catch {
       data.unreadable += 1;

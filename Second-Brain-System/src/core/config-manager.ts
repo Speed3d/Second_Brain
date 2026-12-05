@@ -233,6 +233,8 @@ export function normalizeSystemConfig(raw: Record<string, unknown>): { config: S
           billingNotes: str(o.billingNotes, ''),
           ...(typeof o.summaryAr === 'string' && o.summaryAr.trim() ? { summaryAr: o.summaryAr } : {}),
           ...(o.knowledgeExport === true ? { knowledgeExport: true } : {}),
+          // 4.6.0: «نشط» لا يُكتب (الافتراضي)، فلا يتغيّر سجل مشروع قديم بلا سبب
+          ...(o.status === 'paused' || o.status === 'completed' ? { status: o.status } : {}),
         });
       } else {
         warnings.push('تم تجاهل مشروع ناقص البيانات في قائمة المشاريع.');

@@ -11,6 +11,7 @@
  */
 
 import * as fs from 'node:fs';
+import { emitAutomationEvent } from '../automation/event-bus.ts';
 import * as path from 'node:path';
 import { loadSystemConfig, readAppVersion } from '../../core/config-manager.ts';
 import { logSystemInfo } from '../../core/logger.ts';
@@ -209,12 +210,16 @@ export function syncTick(activeVault: UnlockedVault | null): void {
     if (activeVault) {
       const r = runSyncCycle(ctx, activeVault);
       if (r.published || r.applied || r.conflicts) logSystemInfo('Sync', describeCycle(r));
+      // 4.6.0: تعارض جديد حدث لقاعدة «فشل المزامنة أو تعارض»
+      if (r.conflicts) emitAutomationEvent({ type: 'sync.conflict', count: r.conflicts });
     } else if (readSyncIndex(ctx)) {
       lockLegacyClients(ctx);
     }
     writeDeviceStatusFile(ctx);
   } catch (err) {
-    logSystemInfo('Sync', `المزامنة الدورية: ${describeSyncIoError(err)}`);
+    const reasonAr = describeSyncIoError(err);
+    logSystemInfo('Sync', `المزامنة الدورية: ${reasonAr}`);
+    emitAutomationEvent({ type: 'sync.failed', reasonAr: reasonAr.slice(0, 500) });
   }
 }
 

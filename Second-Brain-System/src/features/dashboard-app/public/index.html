@@ -17,6 +17,7 @@
   <script src="/assets/agent-bridge-view.js" defer></script>
   <script src="/assets/tasks-view.js" defer></script>
   <script src="/assets/inbox-view.js" defer></script>
+  <script src="/assets/alerts-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -55,6 +56,19 @@
           <button type="button" class="btn btn-ghost btn-sm" data-action="inbox-open">📂 افتح الوارد</button>
         </div>
         <p class="small muted" id="inboxQuickNote">البرنامج يقترح مكانها، وأنت تعتمد من صفحة الوارد.</p>
+      </div>
+    </div>
+
+    <!-- 4.6.0 (docs/12 القسم 4.1): جرس التنبيهات بشارة غير المقروء، ونافذة بآخرها -->
+    <div class="sync-pop-wrap alerts-pop-wrap" data-commander-only>
+      <button type="button" class="sync-btn" id="alertsBtn" data-action="alerts-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="alertsPopover" title="التنبيهات">🔔 <span class="badge warn" id="alertsBadge" hidden>0</span></button>
+      <div class="sync-popover alerts-popover" id="alertsPopover" role="dialog" aria-label="التنبيهات" hidden>
+        <div class="sync-pop-head"><strong>🔔 التنبيهات</strong></div>
+        <div class="stack" id="alertsPopList"></div>
+        <div class="card-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="alerts-read-all">✓ تعليم الكل مقروءاً</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="alerts-open">📂 كل التنبيهات</button>
+        </div>
       </div>
     </div>
 
@@ -142,6 +156,13 @@
         <div class="view-head"><h1 id="h-tasks">✅ المهام والأهداف</h1></div>
         <div class="empty-state" id="tasksLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض مهامك (مشفّرة بمفتاحك).</div>
         <div data-commander-only data-shown-when="0" id="tasksBody" hidden></div>
+      </section>
+
+      <!-- 4.6.0: التنبيهات (صفحة بلا زر في الشريط الجانبي: تُفتح من 🔔 ومن «بانتظار قرارك») -->
+      <section class="view" data-panel="alerts" aria-labelledby="h-alerts" hidden>
+        <div class="view-head"><h1 id="h-alerts">🔔 التنبيهات</h1></div>
+        <div class="empty-state" id="alertsLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض التنبيهات (مشفّرة بمفتاحك).</div>
+        <div data-commander-only data-shown-when="0" id="alertsBody" hidden></div>
       </section>
 
       <!-- 4.5.0: صندوق الوارد (صفحة بلا زر في الشريط الجانبي: تُفتح من 📥 ومن «بانتظار قرارك») -->
@@ -751,6 +772,7 @@
           <div class="list compact" id="mcpAudit"></div>
         </div>
               <div class="card" data-commander-only data-shown-when="0" id="bridgeAgentsSettings" hidden></div>
+              <div class="card" data-commander-only id="automationRulesCard"></div>
         <details class="card">
           <summary>🧩 ربط الذاكرة المشتركة مع Claude Code و Antigravity (MCP)</summary>
           <p class="small">خادم الذاكرة المشتركة مسجّل في Claude Code وفي Antigravity على هذا الجهاز، فيقرأ الوكيلان ملفك الشخصي وسياق المشروع ويسجّلان القرارات. على جهاز جديد تُسجَّل الأداة تلقائياً بالمثبّت (المرحلة «ب»)، والتفاصيل في <span class="mono">docs/08-AI-CONNECTION-GUIDE.md</span>.</p>
@@ -967,6 +989,7 @@
       <h2 id="projectDialogTitle">✏️ تعديل معلومات المشروع</h2>
       <label>ما هو؟ (وصف تقني)<textarea name="descriptionAr" rows="2" maxlength="2000"></textarea></label>
       <label>شرح مبسط للعائلة<textarea name="wifeSummaryAr" rows="2" maxlength="2000"></textarea></label>
+      <label>حالة المشروع<select name="status"><option value="active">🟢 نشط</option><option value="paused">⏸️ متوقف</option><option value="completed">✅ مكتمل</option></select></label>
       <label>الدخل الشهري<input name="monthlyIncome" maxlength="300" /></label>
       <label>الفواتير والتجديد<textarea name="billingNotes" rows="2" maxlength="2000"></textarea></label>
       <label>الخلاصة (ما هو وماذا يخدم)<textarea name="summaryAr" rows="8" maxlength="8000"></textarea></label>

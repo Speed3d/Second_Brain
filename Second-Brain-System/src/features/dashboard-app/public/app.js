@@ -201,6 +201,7 @@
     if (view === 'command') loadDecisions();
     if (view === 'tasks') loadTasksView();
     if (view === 'inbox') loadInboxView();
+    if (view === 'alerts') loadAlertsView();
     if (view === 'sync') loadSync();
     if (view === 'knowledge') loadKnowledgeView();
     if (view === 'knowledge') loadKnowledge();
@@ -503,12 +504,15 @@
     decisionsBusy = true;
     const items = [];
     try {
-      const [bridgeState, knowledge, tasks, inbox] = await Promise.all([
+      const [bridgeState, knowledge, tasks, inbox, alerts] = await Promise.all([
         api('/api/bridge/state').catch(() => null),
         api('/api/knowledge/status').catch(() => null),
         api('/api/tasks/summary').catch(() => null),
         api('/api/inbox/count').catch(() => null),
+        api('/api/alerts/count').catch(() => null),
       ]);
+      if (alerts) setAlertsBadge(alerts);
+      if (alerts && alerts.important) items.push({ icon: '🔔', text: 'تنبيهات مهمة', count: alerts.important, go: () => setView('alerts') });
       if (bridgeState) setBridgeBadge(bridgeState.pendingCount);
       if (tasks) setTasksBadge(tasks.overdue);
       if (inbox) setInboxBadge(inbox.new);
@@ -682,6 +686,7 @@
       const total = p.criticalFiles.length;
       if (total) tags.appendChild(el('span', { className: 'badge ' + (p.securedCount === total ? 'ok' : 'warn'), text: '🔐 ' + p.securedCount + '/' + total + ' مؤمَّن' }));
       if (p.trackedByGit.length) tags.appendChild(el('span', { className: 'badge danger', text: '⚠️ ملف حساس على Git' }));
+      if (p.status && p.status !== 'active') tags.appendChild(el('span', { className: 'badge ' + (p.status === 'completed' ? 'ok' : 'warn'), text: p.status === 'completed' ? '✅ مكتمل' : '⏸️ متوقف' }));
 
       const card = el('article', {
         className: 'card project-card',
@@ -793,6 +798,8 @@
     r.stack.forEach((s) => tags.appendChild(el('span', { className: 'badge', text: s })));
     const total = r.criticalFiles.length;
     if (total) tags.appendChild(el('span', { className: 'badge ' + (r.securedCount === total ? 'ok' : 'warn'), text: '🔐 ' + r.securedCount + '/' + total + ' مؤمَّن' }));
+    // 4.6.0: حالة المشروع
+    tags.appendChild(el('span', { className: 'badge ' + (p.status === 'completed' ? 'ok' : p.status === 'paused' ? 'warn' : ''), text: p.status === 'completed' ? '✅ مكتمل' : p.status === 'paused' ? '⏸️ متوقف' : '🟢 نشط' }));
 
     const summaryBox = p.summaryAr
       ? el('div', { className: 'project-summary', text: p.summaryAr })
@@ -935,6 +942,7 @@
     if (!p) return;
     const f = $('[data-form="project-edit"]');
     ['descriptionAr', 'wifeSummaryAr', 'monthlyIncome', 'billingNotes', 'summaryAr'].forEach((k) => (f.elements[k].value = p[k] || ''));
+    f.elements.status.value = p.status || 'active'; // 4.6.0
     $('#projectDialog').showModal();
   }
 
@@ -1004,6 +1012,8 @@
       if (state.view === 'tasks') loadTasksView();
       // ISS-064: صفحة الوارد المفتوحة عند بدء البرنامج تُعاد عند معرفة حالة الخزنة (كالمهام)
       if (state.view === 'inbox') loadInboxView();
+      // ISS-064 (درسه): كل صفحة للقائد تُعاد هنا عند معرفة حالة الخزنة
+      if (state.view === 'alerts') loadAlertsView();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
@@ -1554,6 +1564,95 @@
     }
     try {
       await tasksUi.view.load();
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
+  }
+
+  // ===================== 4.6.0: «🔔 التنبيهات» =====================
+  const alertsUi = { view: null };
+
+  function alertsHelpers() {
+    return { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr, panelTabs: panelTabs, openLink: openAlertLink, onChange: setAlertsBadge };
+  }
+
+  /** الشارة: عدد غير المقروء، وبلون الخطر إن كان فيه مهم */
+  function setAlertsBadge(c) {
+    const b = $('#alertsBadge');
+    if (!b) return;
+    const n = c && c.unread ? c.unread : 0;
+    b.textContent = String(n);
+    b.hidden = !n;
+    b.className = 'badge ' + (c && c.important ? 'danger' : 'warn');
+  }
+
+  async function refreshAlerts() {
+    if (!isCommander()) return setAlertsBadge(null);
+    try {
+      setAlertsBadge(await api('/api/alerts/count'));
+      if (!$('#alertsPopover').hidden) await renderAlertsPopover();
+      if (alertsUi.view && state.view === 'alerts') await alertsUi.view.load();
+    } catch (e) {
+      /* الشارة تجميلية */
+    }
+  }
+
+  async function renderAlertsPopover() {
+    const list = $('#alertsPopList');
+    let d;
+    try {
+      d = await api('/api/alerts/state');
+    } catch (e) {
+      list.replaceChildren(el('p', { className: 'small muted', text: e.message }));
+      return;
+    }
+    setAlertsBadge(d);
+    const recent = d.alerts.filter((a) => a.status !== 'dismissed').slice(0, 6);
+    list.replaceChildren(...(recent.length ? recent.map((a) => window.SBAlertsView.alertItem(a, alertsHelpers(), refreshAlerts)) : [el('p', { className: 'small muted', text: '✨ لا تنبيهات.' })]));
+  }
+
+  function toggleAlertsPopover(open) {
+    const pop = $('#alertsPopover');
+    const show = open === undefined ? pop.hidden : open;
+    if (show && !isCommander()) return;
+    pop.hidden = !show;
+    $('#alertsBtn').setAttribute('aria-expanded', String(show));
+    if (show) {
+      toggleSyncPopover(false);
+      toggleInboxPopover(false);
+      renderAlertsPopover();
+    }
+  }
+
+  /** «↗️ افتح»: إلى مكان التنبيه */
+  function openAlertLink(link) {
+    toggleAlertsPopover(false);
+    if (!link) return;
+    if (link.view === 'project' && link.id) return openProject(link.id);
+    if (link.view === 'tasks' && link.id) return openTasksBoard(link.id);
+    if (link.view === 'emergency') {
+      setView('emergency');
+      return showPanelTab('emergency', 'backup', true);
+    }
+    setView(link.view);
+  }
+
+  async function loadAlertsView() {
+    const ok = isCommander();
+    showWhen($('#alertsBody'), ok);
+    showWhen($('#alertsLockedNote'), !ok);
+    if (!ok) {
+      if (alertsUi.view) alertsUi.view.clear();
+      setAlertsBadge(null);
+      return;
+    }
+    if (!alertsUi.view && window.SBAlertsView) {
+      alertsUi.view = window.SBAlertsView.create($('#alertsBody'), alertsHelpers());
+      showPanelTab('alerts', store.get('tab.alerts', 'unread'), false);
+    }
+    if (!alertsUi.view) return;
+    try {
+      await alertsUi.view.load();
     } catch (err) {
       toast('❌ ' + err.message, 'error');
     }
@@ -2493,6 +2592,8 @@
     loadMcpTools();
     loadSync();
     loadBridgeAgentsSettings();
+    // 4.6.0: «⚡ قواعد الأتمتة» في باب الربط والوكلاء
+    if (window.SBAlertsView && isCommander()) window.SBAlertsView.renderRules($('#automationRulesCard'), alertsHelpers());
   }
 
   // ===================== 4.3.0: أبواب الإعدادات (docs/18) =====================
@@ -3583,6 +3684,9 @@
     'panel-tab': (b) => showPanelTab(b.dataset.group, b.dataset.tab),
     'sync-popover': () => toggleSyncPopover(),
     'inbox-popover': () => toggleInboxPopover(),
+    'alerts-popover': () => toggleAlertsPopover(),
+    'alerts-read-all': (b) => busy(b, async () => (await api('/api/alerts/read', { id: 'all' }), await refreshAlerts())),
+    'alerts-open': () => (toggleAlertsPopover(false), setView('alerts')),
     'inbox-quick-save': (b) => quickSaveInbox(b),
     'inbox-open': () => (toggleInboxPopover(false), setView('inbox')),
     'open-settings-gate': (b) => openSettingsGate(b.dataset.gate),
@@ -3776,6 +3880,12 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('#syncPopover').hidden) toggleSyncPopover(false);
       if (e.key === 'Escape' && !$('#inboxPopover').hidden) toggleInboxPopover(false);
+      if (e.key === 'Escape' && !$('#alertsPopover').hidden) toggleAlertsPopover(false);
+    });
+    // 4.6.0: نافذة الجرس تُغلق بالضغط خارجها
+    document.addEventListener('click', (e) => {
+      const pop = $('#alertsPopover');
+      if (pop && !pop.hidden && !e.target.closest('.alerts-pop-wrap')) toggleAlertsPopover(false);
     });
     // 4.5.0: نافذة الوارد تُغلق بالضغط خارجها، و Alt+I يفتحها من أي صفحة (للقائد)
     document.addEventListener('click', (e) => {

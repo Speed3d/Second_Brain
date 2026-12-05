@@ -43,6 +43,7 @@ const HOMES: Array<[string, (typeof SETTINGS_GATES)[number]]> = [
   ['id="mcpCard"', 'connect'],
   ['id="knowledgeDeviceKeyRow"', 'connect'],
   ['id="bridgeAgentsSettings"', 'connect'],
+  ['id="automationRulesCard"', 'connect'],
   ['id="familyVaultCard"', 'family'],
   ['id="pathsList"', 'advanced'],
   ['id="devPanel"', 'advanced'],

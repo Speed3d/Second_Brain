@@ -43,6 +43,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   'agent-bridge-view.js': 'text/javascript; charset=utf-8', // 4.2.0: جسر الوكلاء
   'tasks-view.js': 'text/javascript; charset=utf-8', // 4.4.0: المهام والأهداف
   'inbox-view.js': 'text/javascript; charset=utf-8', // 4.5.0: صندوق الوارد
+  'alerts-view.js': 'text/javascript; charset=utf-8', // 4.6.0: التنبيهات
   'icon.svg': 'image/svg+xml',
 };
 
@@ -238,6 +239,7 @@ export function getStateRoutes(): RouteDefinition[] {
             wifeSummaryAr: p.wifeSummaryAr,
             monthlyIncome: p.monthlyIncome,
             billingNotes: p.billingNotes,
+            status: p.status ?? 'active',
             stack: r.detectedStack,
             runCommand: r.runCommands[0] ?? null,
             criticalFiles: r.criticalFilesFound.map((c) => ({ path: c.relativePath, reasonAr: c.reasonAr })),
