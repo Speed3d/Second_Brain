@@ -6,6 +6,8 @@
  *   - تبويبات: 📋 القائمة (المتأخرة، واليوم، وهذا الأسبوع، وتنتظر، ولاحقاً، وبلا موعد)، و🗂️ اللوحة (Kanban بأعمدة
  *     الحالة، بالسحب أو بقائمة «نقل إلى»، لمشروع أو للكل، 4.4.1)، و🎯 الأهداف (السنوي والشهري بنسبة التقدّم)،
  *     و🌱 التطور (مجالات التعلّم ومهاراتها بمستواها وتمرّنها، 4.4.1)، و🏆 الإنجازات.
+ *   - 4.4.2: بطاقة «📝 أضيفها كمهمة؟» تحت رد المساعد (suggestionCard): لكل اقتراح عنوان وموعد ومشروع
+ *     قابلة للتعديل، و«➕ أضف» و«✕». لا يُنشأ شيء إلا بضغطة القائد.
  *   كل نص عبر textContent (من el() في app.js)، ولا كود مضمّن. يُنشأ من app.js:
  *   window.SBTasksView.create(root, { el, api, button, toast, busy, formatDate, panelTabs, showPanelTab, onState }).
  * ============================================================================ */
@@ -630,5 +632,63 @@
     return { load: load, clear: clear, focusProject: focusProject };
   }
 
-  window.SBTasksView = { create: create };
+  /**
+   * 4.4.2: بطاقة «📝 أضيفها كمهمة؟» تحت رد المساعد.
+   * h: { el, api, button, toast, busy, projects: [{id,name}], onAdded }
+   */
+  function suggestionCard(list, h) {
+    const el = h.el;
+    const rows = el('div', { className: 'suggest-rows' });
+    const card = el('div', { className: 'suggest-card', children: [el('strong', { text: '📝 أضيفها ' + (list.length > 1 ? 'كمهام؟' : 'كمهمة؟') }), rows] });
+    let left = list.length;
+    const settle = (row, text) => {
+      row.replaceChildren(el('span', { className: 'small muted', text: text }));
+      left -= 1;
+      if (left <= 0 && addAll) addAll.remove();
+    };
+    const adders = [];
+    list.forEach((sg) => {
+      const title = el('input', { attrs: { type: 'text', maxlength: '300', 'aria-label': 'عنوان المهمة' } });
+      title.value = sg.title;
+      const due = el('input', { attrs: { type: 'date', 'aria-label': 'الموعد' } });
+      due.value = sg.due || '';
+      const project = el('select', { attrs: { 'aria-label': 'المشروع' } });
+      [{ id: '', name: '— بلا مشروع —' }].concat(h.projects || []).forEach((p) => project.appendChild(el('option', { text: p.name, attrs: { value: p.id } })));
+      project.value = sg.projectId || '';
+      const row = el('div', { className: 'suggest-row' });
+      const add = async () => {
+        if (!title.value.trim()) return;
+        const r = await h.api('/api/tasks/save', { title: title.value, due: due.value || null, projectId: project.value || null, priority: sg.priority === 'high' ? 'high' : 'normal' });
+        const dueAr = r.task.due ? new Date(r.task.due + 'T00:00:00').toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+        settle(row, '✅ أُضيفت: ' + r.task.title + (dueAr ? ' — ' + dueAr : ''));
+        if (h.onAdded) h.onAdded();
+      };
+      const addBtn = h.button('➕ أضف', 'btn-primary btn-sm', (e) => h.busy(e.currentTarget, add));
+      adders.push({ row: row, add: add });
+      row.append(
+        ...[
+          title,
+          due,
+          project,
+          sg.priority === 'high' ? el('span', { className: 'badge danger', text: '🔺 عاجلة' }) : null,
+          addBtn,
+          h.button('✕', 'btn-ghost btn-sm', () => settle(row, '— تُجوهلت.'), { title: 'تجاهل', 'aria-label': 'تجاهل الاقتراح' }),
+        ].filter(Boolean)
+      );
+      rows.appendChild(row);
+    });
+    let addAll = null;
+    if (list.length > 1) {
+      addAll = h.button('➕ أضف الكل', 'btn-ghost btn-sm', (e) =>
+        h.busy(e.currentTarget, async () => {
+          for (const a of adders) if (a.row.querySelector('input')) await a.add();
+        })
+      );
+      card.appendChild(el('div', { className: 'card-actions', children: [addAll] }));
+    }
+    card.appendChild(el('p', { className: 'small muted', text: 'اقتراح من سؤالك والرد. لا يُضاف شيء إلا بضغطتك، وتستطيع تعديل العنوان والموعد والمشروع أولاً.' }));
+    return card;
+  }
+
+  window.SBTasksView = { create: create, suggestionCard: suggestionCard };
 })();

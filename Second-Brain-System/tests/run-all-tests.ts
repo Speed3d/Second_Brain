@@ -51,6 +51,7 @@ import { runAgentBridgeTests } from './36-agent-bridge.test.ts';
 import { runUiArchitectureTests } from './37-ui-architecture.test.ts';
 import { runTasksTests } from './38-tasks.test.ts';
 import { runBoardAndGrowthTests } from './39-board-and-growth.test.ts';
+import { runTaskSuggestTests } from './40-task-suggest.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -256,6 +257,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '39. اختبارات لوحة Kanban والتطور الشخصي (الأعمدة بالحالة والنقل بينها و«منجز» إنجاز حقيقي، والمجالات والمهارات والتمرّن من سجل الإنجازات، والتوافق مع 4.4.0، والتشفير والنسخ، والمزامنة بين جهازين، والمسارات للقائد وحده)',
       file: 'tests/39-board-and-growth.test.ts',
       runner: runBoardAndGrowthTests,
+    },
+    {
+      name: '40. اختبارات الاقتراح الذكي «أضيفها كمهمة؟» (المواعيد بالعربية، ونيّة السؤال لا الأسئلة، وبنود «الخطوات التالية» لا قائمة الشرح، والمشروع والأولوية، ولا ما يطابق مهمة مفتوحة، ومن البداية للنهاية بمزوّد وهمي للقائد وحده وبلا إنشاء دون موافقة)',
+      file: 'tests/40-task-suggest.test.ts',
+      runner: runTaskSuggestTests,
     },
   ];
 

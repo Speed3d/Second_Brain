@@ -7,6 +7,8 @@
  *               - حفظ مفاتيح Claude و Gemini داخل الخزنة المشفرة (للقائد فقط).
  *               - اختبار الاتصال بمزوّد واحد برسالة قصيرة ثابتة (/api/assistant/test).
  *               - حفظ كل سؤال وجوابه في محادثة مشفّرة بمفتاح الخزنة (عندما تكون الخزنة مفتوحة).
+ *               - 4.4.2: مع الرد في وضع القائد «مهام مقترحة» (suggestedTasks) من استخراج محلي سريع، لبطاقة
+ *                 «أضيفها كمهمة؟». لا يُنشأ شيء هنا: الإنشاء من البطاقة بموافقة القائد (/api/tasks/save).
  * ============================================================================
  */
 
@@ -23,6 +25,27 @@ import { checkWriteAccess } from '../../sync/sync-context.ts';
 import { deleteVaultSecret, upsertVaultSecret } from '../../vault/vault-manager.ts';
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import { isActiveVaultSession } from '../session-manager.ts';
+import { deriveKnowledgeKey } from '../../knowledge/knowledge-store.ts';
+import { deriveTaskKey, readTasks } from '../../tasks/task-store.ts';
+import { suggestTasks, type TaskSuggestion } from '../../tasks/task-suggest.ts';
+import { localDay } from '../../tasks/task-types.ts';
+
+/**
+ * Hint بالعربي: 4.4.2: المهام المقترحة من السؤال والرد، للقائد وحده في وضعه (العائلة لا ترى المهام).
+ *               أي خطأ هنا لا يُسقط الرد: تُرجع قائمة فارغة.
+ */
+export function suggestedTasksFor(session: RouteContext['session'], mode: 'commander' | 'wife_emergency', question: string, answer: string, today: string = localDay()): TaskSuggestion[] {
+  if (mode !== 'commander' || !session || session.vault.unlockedBy !== 'commander' || !isActiveVaultSession(session)) return [];
+  try {
+    const data = readTasks(deriveTaskKey(deriveKnowledgeKey(session.vault.dataKey)));
+    const openTitles = [...data.tasks.values()].filter((t) => t.status !== 'done').map((t) => t.title);
+    const projects = loadSystemConfig().watchedProjects.map((p) => ({ id: p.id, name: p.name }));
+    return suggestTasks({ question, answer, today, projects, openTitles });
+  } catch (err) {
+    logSystemInfo('Tasks', `تعذر اقتراح المهام: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
 
 /**
  * Hint بالعربي: دالة قراءة السؤال والوضع وسجل المحادثة من جسم الطلب والتحقق منها.
@@ -115,7 +138,7 @@ export function getAssistantRoutes(): RouteDefinition[] {
         assertAssistantModeAllowed(session, input.mode);
         const reply = await askSecondBrainAssistant(input.question, input.mode, { history: input.history, vault: session?.vault });
         const conversationId = saveAssistantTurn(session, input, reply);
-        sendJson(res, 200, { ...reply, conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(session, conversationId) });
+        sendJson(res, 200, { ...reply, conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(session, conversationId), suggestedTasks: suggestedTasksFor(session, input.mode, input.question, reply.answerAr) });
       },
     },
     {
@@ -144,7 +167,7 @@ export function getAssistantRoutes(): RouteDefinition[] {
           });
           const conversationId = saveAssistantTurn(ctx.session, input, reply);
           // 4.1.0: معرّفات العُقد التي استند إليها الرد (وضع القائد وحده، وإلا فارغة)، لزر «في المخطط»
-          writeSseEvent(ctx, 'done', { providerUsed: reply.providerUsed, model: reply.model, attempts: reply.attempts, referencedKnowledge: reply.referencedKnowledge ?? [], conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(ctx.session, conversationId) });
+          writeSseEvent(ctx, 'done', { providerUsed: reply.providerUsed, model: reply.model, attempts: reply.attempts, referencedKnowledge: reply.referencedKnowledge ?? [], conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(ctx.session, conversationId), suggestedTasks: suggestedTasksFor(ctx.session, input.mode, input.question, reply.answerAr) });
         } catch (err) {
           writeSseEvent(ctx, 'error', { error: err instanceof Error ? err.message : 'حدث خطأ غير متوقع' });
         }

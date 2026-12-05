@@ -1500,6 +1500,16 @@
     setView('tasks');
   }
 
+  /** 4.4.2: بعد إضافة مهمة من خارج القسم: الشارة، والقسم إن كان مبنياً */
+  async function refreshTasksQuietly() {
+    try {
+      if (tasksUi.view) await tasksUi.view.load();
+      else setTasksBadge((await api('/api/tasks/summary')).overdue);
+    } catch (e) {
+      /* تحديث تجميلي فقط */
+    }
+  }
+
   /** شارة الشريط الجانبي: عدد المهام المتأخرة */
   function setTasksBadge(count) {
     const b = $('#tasksNavBadge');
@@ -2618,6 +2628,22 @@
         const refs = Array.isArray(result.meta.referencedKnowledge) ? result.meta.referencedKnowledge : [];
         if (refs.length && mode === 'commander' && isCommander()) {
           reply.appendChild(el('div', { className: 'card-actions', children: [button('🧠 استند إلى ' + refs.length + ' من المعرفة: اعرضها في المخطط', 'btn-ghost btn-sm', () => openKnowledgeAt(refs[0], refs))] }));
+        }
+        // 4.4.2: «📝 أضيفها كمهمة؟» (لا يُنشأ شيء بلا ضغطة القائد)
+        const sug = Array.isArray(result.meta.suggestedTasks) ? result.meta.suggestedTasks : [];
+        if (sug.length && mode === 'commander' && isCommander() && window.SBTasksView && window.SBTasksView.suggestionCard) {
+          reply.appendChild(
+            window.SBTasksView.suggestionCard(sug, {
+              el: el,
+              api: api,
+              button: button,
+              toast: toast,
+              busy: busy,
+              projects: state.projects.map((p) => ({ id: p.id, name: p.name })),
+              onAdded: refreshTasksQuietly,
+            })
+          );
+          chatLog(mode).scrollTop = chatLog(mode).scrollHeight;
         }
         if (result.meta.conversationId) state.conversationId[mode] = result.meta.conversationId;
         else if (result.meta.saved === false && !state.unsavedWarned[mode]) {

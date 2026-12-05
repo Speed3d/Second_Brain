@@ -543,3 +543,12 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .growth-area .stack { margin-top: 10px; }
 .skill-level { letter-spacing: 2px; color: var(--green); font-size: 0.95rem; }
 .skill-item.is-done strong { opacity: 0.6; }
+
+/* ===================== 4.4.2: «📝 أضيفها كمهمة؟» ===================== */
+.suggest-card { margin-top: 10px; padding: 10px; border: 1px dashed var(--cyan); border-radius: 10px; white-space: normal; }
+.suggest-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.suggest-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.suggest-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.suggest-row > input[type=text] { flex: 1 1 220px; width: auto; min-width: 0; }
+.suggest-row > input[type=date] { flex: 0 0 auto; width: auto; }
+.suggest-row > select { flex: 0 1 160px; width: auto; min-width: 0; }
