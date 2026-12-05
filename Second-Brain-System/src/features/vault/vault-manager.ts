@@ -640,6 +640,22 @@ export function verifyEmergencyKey(emergencyKey: string, customVaultFilePath?: s
 }
 
 /**
+ * Hint بالعربي: 4.8.0: هل الملف الحساس مؤمَّن في الخزنة بمحتواه الحالي؟ قراءة فقط (لمسؤول الأمان)، بلا أي كتابة.
+ *               'secured' بمحتواه الحالي، و 'stale' مؤمَّن بنسخة أقدم، و 'missing' غير مؤمَّن.
+ */
+export function criticalFileVaultState(vault: UnlockedVault, projectId: string, filePath: string): 'secured' | 'stale' | 'missing' {
+  const pathHash = crypto.createHash('sha256').update(path.resolve(filePath).toLowerCase()).digest('hex').slice(0, 12).toUpperCase();
+  const existing = vault.secrets.find((s) => s.id === `FILE-${projectId}-${pathHash}`);
+  if (!existing) return 'missing';
+  try {
+    const sha256 = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+    return existing.contentSha256 === sha256 ? 'secured' : 'stale';
+  } catch {
+    return 'stale';
+  }
+}
+
+/**
  * Hint بالعربي: دالة تأمين ملف حساس (مثل .env أو keystore) داخل الخزنة المفتوحة مع نسخ تاريخية:
  *               إذا لم يتغير محتوى الملف لا يُحفظ شيء جديد، وإذا تغيّر تُحفظ النسخة السابقة (آخر 5).
  *               المخرجات: معرّف السر، وهل تغيّر الملف.

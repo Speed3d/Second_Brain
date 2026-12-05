@@ -15,7 +15,7 @@
  *                 know:edge/<id>   الختم عشوائي، فالعقدة نفسها على جهازين تعطي البصمة نفسها، والدفعة مشفّرة أصلاً.
  *                 know:review/<id> عنصر في قائمة مراجعة المعرفة (4.0.1)، فالموافقة على جهاز تصل إلى الآخر.
  *               - task:task/<id>   مهمة (4.4.0)، و task:goal/<id> هدف، و task:done/<id> سجل إنجاز، و task:growth/<id> عقدة تطور (4.4.1)، و task:inbox/<id> عنصر وارد (4.5.0). المحتوى منطقي (JSON)
- *                 و task:alert/<id> تنبيه و task:pref/<id> تفضيلات القواعد (4.6.0)، و task:report/<id> تقرير (4.7.0)،
+ *                 و task:alert/<id> تنبيه و task:pref/<id> تفضيلات القواعد (4.6.0)، و task:report/<id> تقرير (4.7.0)، و task:analysis/<id> تحليل شامل (4.8.0)،
  *                 و task:blob/<id> مرفق وارد (4.5.1): محتواه بايتاته المختومة كما هي (ثابتة، فالبصمة واحدة على الجهازين)،
  *                 كالمعرفة، ويُختم محلياً بمفتاح المهام (TK مشتق من مفتاح المعرفة).
  *               كل سجل محتواه بايتات، وبصمته SHA-256. التطبيق على الجهاز يتم كمعاملة: إن فشل أي سجل
@@ -391,7 +391,7 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     if (!kk) throw new Error('سجلات المهام تحتاج جلسة القائد.');
     const tk = deriveTaskKey(kk);
     for (const w of taskWrites) {
-      const m = /^(task|goal|done|growth|inbox|blob|alert|pref|report)\/(.+)$/.exec(recordId(w.key));
+      const m = /^(task|goal|done|growth|inbox|blob|alert|pref|report|analysis)\/(.+)$/.exec(recordId(w.key));
       if (!m) throw new Error(`مفتاح مهام غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
       if (m[1] === 'blob') {
         if (w.content === null) removeBlob(m[2], tasksDir(ctx));

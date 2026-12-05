@@ -59,6 +59,7 @@ import { runAutomationAlertsTests } from './44-automation-alerts.test.ts';
 import { runOsNotificationTests } from './45-os-notifications.test.ts';
 import { runReportsTests } from './46-reports.test.ts';
 import { runReportAiTests } from './47-report-ai.test.ts';
+import { runAgentsTests } from './48-agents.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -304,6 +305,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '47. اختبارات «✨ صغ التقرير بالذكاء» وحارس الأرقام (الأرقام بكل صيغها، ورفض المخترع، والطلب الآمن، والإعادة مرة ثم القالب الثابت، والعودة إلى القالب، والمسارات بمزوّد وهمي)',
       file: 'tests/47-report-ai.test.ts',
       runner: runReportAiTests,
+    },
+    {
+      name: '48. اختبارات الوكلاء و«🧠 تحليل شامل» (أدوات قراءة فقط ولقطة مجمّدة، والأدوار الثلاثة بالقواعد ولكل رقم مصدره، والدمج بحارس الأرقام، وحد 4 استدعاءات و 3 دقائق، والحفظ والمزامنة بلا تعارض، والمسارات والعائلة معزولة)',
+      file: 'tests/48-agents.test.ts',
+      runner: runAgentsTests,
     },
   ];
 

@@ -49,6 +49,7 @@ import { getInboxRoutes } from './routes/inbox-routes.ts';
 import { getAlertRoutes } from './routes/alert-routes.ts';
 import { startAutomation } from '../automation/alerts-service.ts';
 import { getReportRoutes } from './routes/report-routes.ts';
+import { getAgentRoutes } from './routes/agent-routes.ts';
 import { startReportScheduler } from '../reports/report-service.ts';
 import { getStateRoutes } from './routes/state-routes.ts';
 import { getVaultSession, peekActiveVault } from './session-manager.ts';
@@ -102,6 +103,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getInboxRoutes(),
     ...getAlertRoutes(),
     ...getReportRoutes(),
+    ...getAgentRoutes(),
     ...getMaintenanceRoutes(),
     ...getConversationRoutes(),
     ...getVoiceRoutes(),

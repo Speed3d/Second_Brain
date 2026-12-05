@@ -21,19 +21,21 @@ import { validateDone, validateGoal, validateGrowth, validateTask, type DoneReco
 import { validateInbox, type InboxItem } from '../inbox/inbox-types.ts';
 import { validateAlert, validatePrefs, type AlertRecord, type AutomationPrefs } from '../automation/alert-types.ts';
 import { validateReport, validateReportPrefs, type ReportPrefs, type ReportRecord } from '../reports/report-types.ts';
+import { validateAnalysis, type AnalysisRecord } from '../agents/agent-types.ts';
 
 const TK_INFO = Buffer.from('second-brain/tasks/v1');
 const FILE_FORMAT = 'second-brain-tasks';
 
 // 4.6.0: alert تنبيهات الأتمتة، و pref تفضيلات القواعد (تُزامَن)
 // 4.7.0: report التقارير (معرّف حتمي بالنوع والفترة)
-export type TaskRecordKind = 'task' | 'goal' | 'done' | 'growth' | 'inbox' | 'alert' | 'pref' | 'report';
-export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done', 'growth', 'inbox', 'alert', 'pref', 'report'];
-const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done', growth: 'growth', inbox: 'inbox', alert: 'alerts', pref: 'prefs', report: 'reports' };
-const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-', growth: 'GR-', inbox: 'IN-', alert: 'AL-', pref: 'PF-', report: 'RP-' };
-export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16}|GR-[a-f0-9]{12}|IN-[a-f0-9]{12}|AL-[a-f0-9]{12}|PF-[a-z]{2,20}|RP-(?:daily|weekly|monthly)-\d{4}-\d{2}-\d{2})\.enc\.json$/;
+// 4.8.0: analysis التحليل الشامل للوكلاء (معرّف عشوائي لكل تشغيل)
+export type TaskRecordKind = 'task' | 'goal' | 'done' | 'growth' | 'inbox' | 'alert' | 'pref' | 'report' | 'analysis';
+export const TASK_RECORD_KINDS: readonly TaskRecordKind[] = ['task', 'goal', 'done', 'growth', 'inbox', 'alert', 'pref', 'report', 'analysis'];
+const SUBDIR: Record<TaskRecordKind, string> = { task: 'tasks', goal: 'goals', done: 'done', growth: 'growth', inbox: 'inbox', alert: 'alerts', pref: 'prefs', report: 'reports', analysis: 'analyses' };
+const PREFIX: Record<TaskRecordKind, string> = { task: 'TS-', goal: 'GL-', done: 'AC-', growth: 'GR-', inbox: 'IN-', alert: 'AL-', pref: 'PF-', report: 'RP-', analysis: 'AN-' };
+export const TASK_FILE = /^(TS-[a-f0-9]{12}|GL-[a-f0-9]{12}|AC-[a-f0-9]{16}|GR-[a-f0-9]{12}|IN-[a-f0-9]{12}|AL-[a-f0-9]{12}|PF-[a-z]{2,20}|RP-(?:daily|weekly|monthly)-\d{4}-\d{2}-\d{2}|AN-[a-f0-9]{12})\.enc\.json$/;
 
-type TaskValue = TaskRecord | GoalRecord | DoneRecord | GrowthRecord | InboxItem | AlertRecord | AutomationPrefs | ReportPrefs | ReportRecord;
+type TaskValue = TaskRecord | GoalRecord | DoneRecord | GrowthRecord | InboxItem | AlertRecord | AutomationPrefs | ReportPrefs | ReportRecord | AnalysisRecord;
 
 interface TaskFile {
   format: typeof FILE_FORMAT;
@@ -50,6 +52,7 @@ export interface TaskData {
   alerts: Map<string, AlertRecord>;
   prefs: Map<string, AutomationPrefs | ReportPrefs>;
   reports: Map<string, ReportRecord>;
+  analyses: Map<string, AnalysisRecord>;
   unreadable: number;
 }
 
@@ -80,6 +83,7 @@ export function validateTaskValue(kind: TaskRecordKind, value: unknown): TaskVal
   // تفضيلات التقارير سجل «pref» بمعرّفها الخاص، وما سواه تفضيلات القواعد
   if (kind === 'pref') return (value as { id?: unknown })?.id === 'PF-reports' ? validateReportPrefs(value) : validatePrefs(value);
   if (kind === 'report') return validateReport(value);
+  if (kind === 'analysis') return validateAnalysis(value);
   return validateDone(value);
 }
 
@@ -131,7 +135,7 @@ export function listTaskFiles(dir: string = resolveTasksDir()): Array<{ kind: Ta
  * Hint بالعربي: قراءة المهام كلها بمفتاحها. ملف لا يُفتح يُعدّ ولا يُسقط القراءة.
  */
 export function readTasks(tk: Buffer, dir: string = resolveTasksDir()): TaskData {
-  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), growth: new Map(), inbox: new Map(), alerts: new Map(), prefs: new Map(), reports: new Map(), unreadable: 0 };
+  const data: TaskData = { tasks: new Map(), goals: new Map(), done: new Map(), growth: new Map(), inbox: new Map(), alerts: new Map(), prefs: new Map(), reports: new Map(), analyses: new Map(), unreadable: 0 };
   for (const f of listTaskFiles(dir)) {
     try {
       const value = openTaskRecord(tk, f.kind, fs.readFileSync(f.file));
@@ -143,6 +147,7 @@ export function readTasks(tk: Buffer, dir: string = resolveTasksDir()): TaskData
       else if (f.kind === 'alert') data.alerts.set(value.id, value as AlertRecord);
       else if (f.kind === 'pref') data.prefs.set(value.id, value as AutomationPrefs | ReportPrefs);
       else if (f.kind === 'report') data.reports.set(value.id, value as ReportRecord);
+      else if (f.kind === 'analysis') data.analyses.set(value.id, value as AnalysisRecord);
       else data.done.set(value.id, value as DoneRecord);
     } catch {
       data.unreadable += 1;
