@@ -1002,6 +1002,8 @@
       if (state.view === 'bridge') loadBridgeView();
       else loadBridgeBadge();
       if (state.view === 'tasks') loadTasksView();
+      // ISS-064: صفحة الوارد المفتوحة عند بدء البرنامج تُعاد عند معرفة حالة الخزنة (كالمهام)
+      if (state.view === 'inbox') loadInboxView();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل

@@ -7,6 +7,7 @@
  *   - 4.5.1: «📎 أرفق ملفاً» والسحب والإفلات (حتى 25MB)، و«🎙️ سجّل» (MediaRecorder، حتى 10 دقائق، يُحفظ «بانتظار
  *     التحويل إلى نص»). والمرفق يُعرض في العنصر: صورة، أو مشغّل صوت، أو «⬇️ تنزيل». والأدوات نفسها في نافذة 📥
  *     (window.SBInboxView.uploadFile و recorderButton و attachDropZone).
+ *   - 4.5.2: «✨ صنّف بالذكاء» في كل عنصر جديد، واختيار مزوّده فوق التبويبات (لكل جهاز). النتيجة اقتراح يُراجَع.
  *   لا يُنشأ شيء خارج الوارد إلا بـ «✅ اعتمد». كل نص عبر textContent، والروابط http/https وحدها.
  *   يُنشأ من app.js: window.SBInboxView.create(root, { el, api, button, toast, busy, formatDate, panelTabs, onChange, openTarget }).
  * ============================================================================ */
@@ -201,6 +202,15 @@
     });
 
     const summary = el('p', { className: 'muted' });
+    // 4.5.2: مزوّد «✨ صنّف بالذكاء» (كاختيار مزوّد استخراج المعرفة: ظاهر ويُغيَّر في أي وقت)
+    const aiSelect = el('select', { attrs: { 'aria-label': 'مزوّد التصنيف بالذكاء' } });
+    aiSelect.addEventListener('change', () =>
+      h.busy(aiSelect, async () => {
+        const r = await h.api('/api/inbox/ai-provider', { choice: aiSelect.value });
+        h.toast(r.messageAr, 'ok');
+      })
+    );
+    const aiRow = el('div', { className: 'inbox-ai-row small', children: [el('span', { text: '✨ مزوّد «صنّف بالذكاء»: ' }), aiSelect] });
     const newPane = el('div', { className: 'stack' });
     const filedPane = el('div', { className: 'stack' });
     const dismissedPane = el('div', { className: 'stack' });
@@ -210,7 +220,7 @@
         attachDropZone(card, h, capText, () => load());
         return card;
       })(),
-      summary,
+      el('div', { className: 'row', children: [summary, aiRow] }),
       ...h.panelTabs('inbox', [
         { id: 'new', label: '📥 الجديد', children: [newPane] },
         { id: 'filed', label: '✅ المعتمد', children: [filedPane] },
@@ -239,6 +249,19 @@
         })
       );
       const body = el('div', { className: 'inbox-text pre-wrap', text: it.text || '' });
+      const aiBtn = h.button('✨ صنّف بالذكاء', 'btn-ghost btn-sm', () =>
+        h.busy(aiBtn, async () => {
+          aiBtn.textContent = '⏳ يفكّر…';
+          try {
+            const r = await h.api('/api/inbox/ai-classify', { id: it.id });
+            h.toast(r.messageAr, 'ok');
+            await load();
+          } finally {
+            aiBtn.textContent = '✨ صنّف بالذكاء';
+          }
+        })
+      );
+      aiBtn.title = 'يرسل نص هذا العنصر وحده (بلا مرفقاته) إلى المزوّد المختار، ويعود باقتراح تراجعه قبل الاعتماد';
       const editBtn = h.button('✏️ تعديل', 'btn-ghost btn-sm', () => {
         const ta = el('textarea', { attrs: { rows: '3', maxlength: '5000', 'aria-label': 'نص الفكرة' } });
         ta.value = it.text;
@@ -264,6 +287,7 @@
             className: 'card-actions',
             children: [
               fileBtn,
+              aiBtn,
               editBtn,
               h.button('🗃️ تجاهل', 'btn-ghost btn-sm', (e) => h.busy(e.currentTarget, async () => (h.toast((await h.api('/api/inbox/dismiss', { id: it.id })).messageAr, 'ok'), await load()))),
             ],
@@ -297,6 +321,10 @@
 
     function render() {
       const d = st.data;
+      if (d.ai) {
+        aiSelect.replaceChildren(...d.ai.providers.map((p) => el('option', { text: p.labelAr + (p.configured ? '' : ' (غير مهيّأ)'), attrs: { value: p.id } })));
+        aiSelect.value = d.ai.choice;
+      }
       summary.textContent = (d.counts.new ? '📥 ' + d.counts.new + ' في الوارد تنتظر مكانها.' : '✨ الوارد فارغ.') + (d.attachments && d.attachments.count ? ' 📎 المرفقات: ' + d.attachments.count + ' (' + sizeAr(d.attachments.bytes) + ').' : '') + (d.attachments && d.attachments.warnAr ? ' ' + d.attachments.warnAr : '');
       newPane.replaceChildren(...(d.items.length ? d.items.map(newCard) : [el('div', { className: 'empty-state', text: '✨ لا جديد. ألقِ فكرة من الخانة أعلاه أو من زر 📥.' })]));
       filedPane.replaceChildren(...(d.filed.length ? d.filed.map((x) => oldCard(x, 'filed')) : [el('div', { className: 'empty-state', text: 'لم يُعتمد شيء بعد.' })]));

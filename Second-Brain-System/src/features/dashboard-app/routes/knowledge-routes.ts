@@ -42,7 +42,7 @@ import {
 } from '../../knowledge/extraction-service.ts';
 
 /** أسماء المزوّدين بالعربية (كما في الواجهة) */
-const PROVIDER_LABELS_AR: Record<string, string> = { 'claude-cli': 'Claude (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama' };
+export const PROVIDER_LABELS_AR: Record<string, string> = { 'claude-cli': 'Claude (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama' };
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 
 function kkOf(session: RouteContext['session']): Buffer {

@@ -13,6 +13,8 @@
  *                        فالمرفق حتى 25MB بعد فك base64).
  *                        GET  /api/inbox/attachment?id=IN-…  المرفق مفكوكاً: الصور والصوت تُعرض داخل الصفحة بسياسة
  *                        «sandbox» وبلا تخمين نوع، وما سواها تنزيل فقط (لا يُعرض HTML أو SVG مرفوع داخل البرنامج أبداً).
+ *               - 4.5.2: POST /api/inbox/ai-classify { id }   «✨ صنّف بالذكاء» لعنصر جديد (اقتراح فقط، لا اعتماد).
+ *                        POST /api/inbox/ai-provider { choice }   مزوّده على هذا الجهاز (والاختيار والقائمة في /state).
  * ============================================================================
  */
 
@@ -24,6 +26,26 @@ import { captureAttachment, captureInbox, deleteInbox, dismissInbox, fileInbox, 
 import { ATTACHMENTS_WARN_BYTES, MAX_ATTACHMENT_BYTES, listBlobFiles, readBlob } from '../../inbox/inbox-blobs.ts';
 import { INBOX_ID, INBOX_TYPE_LABELS_AR, type InboxItem } from '../../inbox/inbox-types.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
+import { InboxAiError, InboxAiReplyError, classifyInboxWithAi, getInboxAiProvider, setInboxAiProvider } from '../../inbox/inbox-ai.ts';
+import { providerChat, resolveExtractionProviders } from '../../knowledge/extraction-service.ts';
+import { PROVIDER_LABELS_AR } from './knowledge-routes.ts';
+import { isActiveVaultSession } from '../session-manager.ts';
+
+/** مهلة «صنّف بالذكاء» (Claude عبر الاشتراك قد يأخذ عشرات الثواني) */
+const AI_TIMEOUT_MS = 180_000;
+
+function aiProviders(session: RouteContext['session']): { choice: string; providers: Array<{ id: string; labelAr: string; configured: boolean }> } {
+  const vault = session!.vault;
+  const order = resolveExtractionProviders('auto', vault).map((p) => PROVIDER_LABELS_AR[p.id] ?? p.id);
+  return {
+    choice: getInboxAiProvider(),
+    providers: (['auto', 'claude-cli', 'claude', 'gemini', 'ollama'] as const).map((id) => ({
+      id,
+      labelAr: id === 'auto' ? `حسب ترتيب المساعد (${order.join(' ← ') || 'لا مزوّد'})` : PROVIDER_LABELS_AR[id],
+      configured: id === 'auto' ? order.length > 0 : resolveExtractionProviders(id, vault)[0].isConfigured(),
+    })),
+  };
+}
 import { dayAr } from './task-routes.ts';
 
 function keysOf(session: RouteContext['session']): { kk: Buffer; tk: Buffer } {
@@ -107,6 +129,7 @@ export function getInboxRoutes(): RouteDefinition[] {
           projects: list,
           today: localDay(),
           attachments: attachmentsUsage(),
+          ai: aiProviders(session),
           maxAttachmentBytes: MAX_ATTACHMENT_BYTES,
         });
       },
@@ -167,6 +190,54 @@ export function getInboxRoutes(): RouteDefinition[] {
           'Cache-Control': 'no-store',
         });
         res.end(data);
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/inbox/ai-provider',
+      ...commander,
+      handler: ({ res, body }) => {
+        const choice = run(() => setInboxAiProvider(body.choice));
+        sendJson(res, 200, { ok: true, choice, messageAr: `✨ مزوّد التصنيف بالذكاء: ${choice === 'auto' ? 'حسب ترتيب المساعد' : PROVIDER_LABELS_AR[choice]}.` });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/inbox/ai-classify',
+      ...commander,
+      handler: async (ctx) => {
+        const { res, body, session } = ctx;
+        const id = idOf(body.id);
+        const choice = getInboxAiProvider();
+        const providers = resolveExtractionProviders(choice, session!.vault).filter((p) => p.isConfigured());
+        if (!providers.length) {
+          throw new HttpError(400, choice === 'auto' ? 'لا يوجد مزوّد مهيّأ في ترتيب المساعد. اختر مزوّداً من القائمة بجانب الزر، أو أضف مفتاحاً في الإعدادات.' : `المزوّد «${PROVIDER_LABELS_AR[choice]}» غير مهيّأ على هذا الجهاز. اختر غيره.`);
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+        // إغلاق المتصفح للاتصال يوقف المزوّد (حدث الرد لا الطلب: الطلب يُغلق بمجرد قراءة جسمه)
+        res.on('close', () => {
+          if (!res.writableFinished) controller.abort();
+        });
+        try {
+          // اسم المزوّد بتسميته في الواجهة («Ollama»، «Claude (اشتراكك)») في السبب والرسالة
+          const base = providerChat(providers);
+          const chat: typeof base = async (system, user, signal) => {
+            const out = await base(system, user, signal);
+            return { ...out, providerUsed: PROVIDER_LABELS_AR[out.providerUsed] ?? out.providerUsed };
+          };
+          const r = await classifyInboxWithAi(keysOf(session).tk, id, chat, projectsList(), { signal: controller.signal });
+          // ISS-051: الجلسة قد قُفلت أثناء انتظار المزوّد؛ ما كُتب اقتراح فقط، فلا خطر، لكن لا نعيد بيانات لجلسة منتهية
+          if (!isActiveVaultSession(session)) throw new HttpError(401, 'قُفلت الخزنة أثناء التصنيف.');
+          sendJson(res, 200, { ok: true, item: r.item, providerUsed: r.providerUsed, messageAr: `✨ اقتراح ${r.providerUsed}: ${INBOX_TYPE_LABELS_AR[r.item.suggestion.type]} — «${r.item.suggestion.title}». راجعه ثم اعتمد.` });
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          if (controller.signal.aborted) throw new HttpError(504, 'انتهت مهلة المزوّد. جرّب مزوّداً آخر.');
+          // خطأ الطلب (عنصر غير جديد، أو بلا نص) 400، ورد المزوّد غير الصالح أو فشله 502
+          throw new HttpError(err instanceof InboxAiError && !(err instanceof InboxAiReplyError) ? 400 : 502, err instanceof Error ? err.message : String(err));
+        } finally {
+          clearTimeout(timer);
+        }
       },
     },
     {

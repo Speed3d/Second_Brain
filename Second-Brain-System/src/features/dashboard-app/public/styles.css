@@ -572,3 +572,7 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .inbox-attachment audio { width: min(100%, 420px); }
 .inbox-thumb { max-width: min(100%, 320px); max-height: 220px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--panel); }
 .btn.is-recording { border-color: var(--rose); color: var(--rose); }
+
+/* ===================== 4.5.2: «✨ صنّف بالذكاء» ===================== */
+.inbox-ai-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.inbox-ai-row select { max-width: 280px; }
