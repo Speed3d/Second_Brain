@@ -14,7 +14,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { loadSystemConfig, registerWatchedProject } from '../src/core/config-manager.ts';
+import { getSystemRootDir, loadSystemConfig, registerWatchedProject } from '../src/core/config-manager.ts';
 import { startSecondBrainDesktopServer } from '../src/features/dashboard-app/desktop-server.ts';
 import { resetSessionStateForTests } from '../src/features/dashboard-app/session-manager.ts';
 import { isExpectedBackupEntry } from '../src/features/family-emergency/backup-service.ts';
@@ -266,7 +266,13 @@ export async function runBoardAndGrowthTests(): Promise<string[]> {
       resetSessionStateForTests();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    passedChecks.push('اختبار مسارات اللوحة والتطور (بلا جلسة 401 والعائلة 403، والأعمدة الأربعة بلوحة المشروع والمهارة واسم المشروع، والنقل برسالته والإنجاز منه، ورفض العمود والمعرّف غير الصالحين، والتطور بالتمرّن والمستوى ونسبته والملخص، والمهارات في حالة المهام، والحذف) بنجاح.');
+    // 4.5.3 (ملاحظة القائد): بطاقة «منجزة» مقفلة: ✅ وتاريخ الإنجاز، بلا «نقل إلى» ولا سحب ولا تعديل
+    const viewJs = fs.readFileSync(path.join(getSystemRootDir(), 'src', 'features', 'dashboard-app', 'public', 'tasks-view.js'), 'utf8');
+    const cardFn = viewJs.slice(viewJs.indexOf('function boardCard('), viewJs.indexOf('function renderBoard('));
+    const doneBranch = cardFn.slice(cardFn.indexOf("if (columnId === 'done') {"), cardFn.indexOf('const move = selectOf('));
+    assert.ok(doneBranch.includes('return el(') && doneBranch.includes('is-locked') && doneBranch.includes("draggable: 'false'") && doneBranch.includes('✅ منجزة'), 'البطاقة المنجزة تُرجَع مقفلة قبل بناء «نقل إلى»');
+    assert.ok(!/selectOf|dragstart|openForm/.test(doneBranch), 'بلا «نقل إلى» ولا سحب ولا تعديل');
+    passedChecks.push('اختبار مسارات اللوحة والتطور (بلا جلسة 401 والعائلة 403، والأعمدة الأربعة بلوحة المشروع والمهارة واسم المشروع، والنقل برسالته والإنجاز منه، ورفض العمود والمعرّف غير الصالحين، والتطور بالتمرّن والمستوى ونسبته والملخص، والمهارات في حالة المهام، والحذف، وبطاقة «منجزة» مقفلة بلا نقل ولا سحب) بنجاح.');
   } finally {
     resetSessionStateForTests();
     fs.rmSync(base, { recursive: true, force: true });

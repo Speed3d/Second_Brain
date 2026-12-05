@@ -371,6 +371,19 @@
       if (t.waitingFor) meta.push(el('span', { className: 'badge warn', text: '⏳ ' + t.waitingFor }));
       if (t.projectName && !st.project) meta.push(el('span', { className: 'badge', text: '📁 ' + t.projectName }));
       if (t.skillTitle) meta.push(el('span', { className: 'badge', text: '🌱 ' + t.skillTitle }));
+      // 4.5.3 (ملاحظة القائد): البطاقة المنجزة نهاية الطريق: علامة ✅ وتاريخ الإنجاز، بلا «نقل إلى» ولا سحب.
+      // إعادة الفتح المقصودة من «📋 القائمة ← المنجزة مؤخراً ← ↩️» وحدها، فلا تُعاد مهمة منجزة بضغطة خطأ.
+      if (columnId === 'done') {
+        return el('div', {
+          className: 'board-card is-done is-locked',
+          attrs: { draggable: 'false', 'data-task-id': t.id },
+          children: [
+            el('strong', { className: 'task-title', text: t.title }),
+            meta.length ? el('div', { className: 'task-meta', children: meta }) : null,
+            el('div', { className: 'board-card-done', children: [el('span', { className: 'badge ok', text: '✅ منجزة' }), t.completedAt ? el('span', { className: 'small muted', text: h.formatDate(t.completedAt) }) : null].filter(Boolean) }),
+          ].filter(Boolean),
+        });
+      }
       // بديل السحب للوحة المفاتيح واللمس: «نقل إلى»
       const move = selectOf(
         [{ value: '', label: '↔️ نقل إلى…' }].concat(
@@ -384,12 +397,12 @@
         if (move.value) moveTo(t.id, move.value, move);
       });
       const card = el('div', {
-        className: 'board-card' + (columnId === 'done' ? ' is-done' : ''),
+        className: 'board-card',
         attrs: { draggable: 'true', 'data-task-id': t.id },
         children: [
           el('strong', { className: 'task-title', text: t.title }),
           meta.length ? el('div', { className: 'task-meta', children: meta }) : null,
-          el('div', { className: 'board-card-actions', children: [move, columnId === 'done' ? null : h.button('✏️', 'btn-ghost btn-sm', () => openForm(t), { title: 'تعديل' })] }),
+          el('div', { className: 'board-card-actions', children: [move, h.button('✏️', 'btn-ghost btn-sm', () => openForm(t), { title: 'تعديل' })] }),
         ].filter(Boolean),
       });
       card.addEventListener('dragstart', (e) => {
@@ -424,7 +437,7 @@
         return col;
       });
       boardPane.replaceChildren(
-        el('p', { className: 'small muted', text: (st.project ? '📁 لوحة مشروع واحد. ' : '🗂️ لوحة كل المشاريع. ') + 'اسحب البطاقة بين الأعمدة، أو استعمل «نقل إلى». النقل إلى «منجزة» إنجاز يُسجَّل، والمتكررة تعود «للتنفيذ» بموعدها التالي.' }),
+        el('p', { className: 'small muted', text: (st.project ? '📁 لوحة مشروع واحد. ' : '🗂️ لوحة كل المشاريع. ') + 'اسحب البطاقة بين الأعمدة، أو استعمل «نقل إلى». النقل إلى «منجزة» إنجاز يُسجَّل ويُقفل البطاقة (والمتكررة تعود «للتنفيذ» بموعدها التالي). ولإعادة فتح منجزة: «📋 القائمة ← المنجزة مؤخراً ← ↩️».' }),
         el('div', { className: 'board', children: cols })
       );
     }

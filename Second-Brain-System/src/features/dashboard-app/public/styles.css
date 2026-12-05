@@ -576,3 +576,7 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 /* ===================== 4.5.2: «✨ صنّف بالذكاء» ===================== */
 .inbox-ai-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .inbox-ai-row select { max-width: 280px; }
+
+/* ===================== 4.5.3: البطاقة المنجزة مقفلة ===================== */
+.board-card.is-locked { cursor: default; border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.board-card-done { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
