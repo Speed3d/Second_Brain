@@ -3,6 +3,8 @@
  * Hint بالعربي: «📊 التقارير» (4.7.0، docs/12 القسم 4.2)، للقائد وحده، بقواعد docs/18:
  *   - create: صفحة التقارير: «📅 اليوم» و«🗓️ هذا الأسبوع» و«📆 هذا الشهر» الآن، وقائمة المحفوظة، وعرض التقرير
  *     من أقسامه (أرقام بمصادرها، وبنود، وما لا بيانات عنه)، و«📋 نسخ النص» و«🗑️».
+ *   - 4.7.1: «✨ صغه بالذكاء» (بحارس الأرقام، ثم القالب إن فشل مرتين) و«↩️ القالب الثابت»، واختيار المزوّد لكل جهاز.
+ *     والنص المصاغ يُعرض بمحوّل Markdown بسيط بلا innerHTML.
  *   - renderSchedule: بطاقة «📊 جدولة التقارير» في الإعدادات (يومي 8 صباحاً عن أمس، وأسبوعي، وشهري، ونسخة Obsidian).
  *   كل نص عبر textContent. لا ذكاء: الأرقام يحسبها الخادم من بياناتك.
  *   h: { el, api, button, toast, busy, formatDate }
@@ -12,9 +14,36 @@
 (function () {
   const KIND_ICON = { daily: '📅', weekly: '🗓️', monthly: '📆' };
 
+  /** Markdown بسيط إلى عناصر (عناوين، ونقاط، وفاصل، وحواشٍ مائلة) — نص فقط بلا HTML */
+  function markdownView(text, el) {
+    const out = [];
+    let list = null;
+    const clean = (t) => t.replace(/\*\*/g, '').replace(/^_(.*)_$/, '$1');
+    text.split(/\r?\n/).forEach((line) => {
+      const t = line.trim();
+      if (/^[-*•]\s+/.test(t)) {
+        if (!list) out.push((list = el('ul', { className: 'plain-list' })));
+        list.appendChild(el('li', { text: clean(t.replace(/^[-*•]\s+/, '')) }));
+        return;
+      }
+      list = null;
+      if (!t) return;
+      if (/^---+$/.test(t)) out.push(el('hr'));
+      else if (/^###?\s/.test(t)) out.push(el('h4', { text: clean(t.replace(/^#+\s*/, '')) }));
+      else if (/^#\s/.test(t)) out.push(el('h3', { text: clean(t.replace(/^#+\s*/, '')) }));
+      else if (/^>\s?/.test(t)) out.push(el('p', { className: 'small muted', text: clean(t.replace(/^>\s?/, '')) }));
+      else if (/^_.*_$/.test(t)) out.push(el('p', { className: 'small muted', text: clean(t) }));
+      else out.push(el('p', { text: clean(t) }));
+    });
+    return out;
+  }
+
   function create(root, h) {
     const el = h.el;
     const st = { data: null, current: null };
+    // 4.7.1: مزوّد «✨ صغه بالذكاء» لهذا الجهاز
+    const aiSelect = el('select', { attrs: { 'aria-label': 'مزوّد صياغة التقارير' } });
+    aiSelect.addEventListener('change', () => h.busy(aiSelect, async () => h.toast((await h.api('/api/reports/ai-provider', { choice: aiSelect.value })).messageAr, 'ok')));
     const listBox = el('div', { className: 'list compact report-list' });
     const viewer = el('div', { className: 'stack report-viewer' });
     const gen = (kind, label) =>
@@ -26,7 +55,7 @@
         })
       );
     root.replaceChildren(
-      el('div', { className: 'card', children: [el('div', { className: 'card-actions', children: [gen('daily', 'تقرير اليوم'), gen('weekly', 'تقرير هذا الأسبوع'), gen('monthly', 'تقرير هذا الشهر')] }), el('p', { className: 'small muted', text: 'كل رقم يحسبه البرنامج من بياناتك الفعلية (المهام، والإنجازات، والمعرفة، والمشاريع، والتنبيهات، والمزامنة، والنسخ)، ولكل رقم مصدره، وما لا بيانات عنه يُكتب صراحة. بلا ذكاء. والجدولة في «⚙️ الإعدادات ← 👤 عام ← 📊 جدولة التقارير».' })] }),
+      el('div', { className: 'card', children: [el('div', { className: 'card-actions', children: [gen('daily', 'تقرير اليوم'), gen('weekly', 'تقرير هذا الأسبوع'), gen('monthly', 'تقرير هذا الشهر')] }), el('div', { className: 'inbox-ai-row small', children: [el('span', { text: '✨ مزوّد «صغه بالذكاء»: ' }), aiSelect] }), el('p', { className: 'small muted', text: 'كل رقم يحسبه البرنامج من بياناتك الفعلية (المهام، والإنجازات، والمعرفة، والمشاريع، والتنبيهات، والمزامنة، والنسخ)، ولكل رقم مصدره، وما لا بيانات عنه يُكتب صراحة. بلا ذكاء. والجدولة في «⚙️ الإعدادات ← 👤 عام ← 📊 جدولة التقارير».' })] }),
       el('div', { className: 'report-layout', children: [el('div', { className: 'card', children: [el('h3', { text: '🗂️ المحفوظة' }), listBox] }), viewer] })
     );
 
@@ -71,6 +100,21 @@
           h.toast('❌ تعذر النسخ: ' + e.message, 'error');
         }
       });
+      const aiBtn = r.writtenBy === 'ai'
+        ? h.button('↩️ القالب الثابت', 'btn-ghost btn-sm', (e) => h.busy(e.currentTarget, async () => (h.toast((await h.api('/api/reports/revert', { id: r.id })).messageAr, 'ok'), await open(r.id))))
+        : h.button('✨ صغه بالذكاء', 'btn-ghost btn-sm', () =>
+            h.busy(aiBtn, async () => {
+              aiBtn.textContent = '⏳ يصوغ…';
+              try {
+                const x = await h.api('/api/reports/ai-write', { id: r.id });
+                h.toast(x.messageAr, x.usedAi ? 'ok' : 'error', 9000);
+                await open(r.id);
+              } finally {
+                aiBtn.textContent = '✨ صغه بالذكاء';
+              }
+            })
+          );
+      aiBtn.title = r.writtenBy === 'ai' ? 'العودة إلى النص المحسوب من البيانات بلا ذكاء' : 'نص أسلس بالذكاء، وحارس يرفض أي رقم ليس في بياناتك';
       const del = h.button('🗑️', 'btn-ghost btn-sm', (e) => {
         if (!window.confirm('حذف «' + r.labelAr + '»؟ يمكنك توليده ثانية في أي وقت.')) return;
         h.busy(e.currentTarget, async () => {
@@ -80,8 +124,9 @@
         });
       }, { title: 'حذف' });
       viewer.replaceChildren(
-        el('div', { className: 'row', children: [el('h2', { text: '📊 ' + r.labelAr }), el('div', { className: 'card-actions', children: [copy, del] })] }),
+        el('div', { className: 'row', children: [el('h2', { text: '📊 ' + r.labelAr }), el('div', { className: 'card-actions', children: [aiBtn, copy, del] })] }),
         el('p', { className: 'small muted', text: 'من ' + r.from + ' إلى ' + r.to + ' · أُنشئ ' + h.formatDate(r.generatedAt) + (r.deviceName ? ' على «' + r.deviceName + '»' : '') + ' · ' + (r.writtenBy === 'ai' ? '✨ صاغه الذكاء (الأرقام متحقق منها)' : 'قالب ثابت بلا ذكاء') }),
+        r.writtenBy === 'ai' ? el('section', { className: 'card report-ai-text', children: [el('h3', { text: '✨ النص المصاغ' })].concat(markdownView(r.textAr, el)) }) : null,
         ...sections
       );
     }
@@ -95,6 +140,10 @@
 
     async function load(openId) {
       st.data = await h.api('/api/reports/state');
+      if (st.data.ai) {
+        aiSelect.replaceChildren(...st.data.ai.providers.map((p) => el('option', { text: p.labelAr + (p.configured ? '' : ' (غير مهيّأ)'), attrs: { value: p.id } })));
+        aiSelect.value = st.data.ai.choice;
+      }
       renderList();
       const target = openId || (st.current && st.data.reports.some((r) => r.id === st.current.id) ? st.current.id : st.data.reports[0] && st.data.reports[0].id);
       if (target) await open(target);

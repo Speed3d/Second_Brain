@@ -58,6 +58,7 @@ import { runInboxAiTests } from './43-inbox-ai.test.ts';
 import { runAutomationAlertsTests } from './44-automation-alerts.test.ts';
 import { runOsNotificationTests } from './45-os-notifications.test.ts';
 import { runReportsTests } from './46-reports.test.ts';
+import { runReportAiTests } from './47-report-ai.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -298,6 +299,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '46. اختبارات التقارير (الفترات، والبناء من البيانات الفعلية ولكل رقم مصدره والناقص صراحة، والقالب الثابت الحتمي، والحفظ ونسخة Obsidian، والجدولة وتنبيه «جاهز»، والمزامنة بلا تعارض، والمسارات للقائد وحده)',
       file: 'tests/46-reports.test.ts',
       runner: runReportsTests,
+    },
+    {
+      name: '47. اختبارات «✨ صغ التقرير بالذكاء» وحارس الأرقام (الأرقام بكل صيغها، ورفض المخترع، والطلب الآمن، والإعادة مرة ثم القالب الثابت، والعودة إلى القالب، والمسارات بمزوّد وهمي)',
+      file: 'tests/47-report-ai.test.ts',
+      runner: runReportAiTests,
     },
   ];
 

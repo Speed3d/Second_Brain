@@ -35,10 +35,15 @@ import { isActiveVaultSession } from '../session-manager.ts';
 const AI_TIMEOUT_MS = 180_000;
 
 function aiProviders(session: RouteContext['session']): { choice: string; providers: Array<{ id: string; labelAr: string; configured: boolean }> } {
+  return providerOptions(session, getInboxAiProvider());
+}
+
+/** 4.7.1: قائمة المزوّدين بحالة تهيئتها واختيار الجهاز (للوارد وللتقارير) */
+export function providerOptions(session: RouteContext['session'], choice: string): { choice: string; providers: Array<{ id: string; labelAr: string; configured: boolean }> } {
   const vault = session!.vault;
   const order = resolveExtractionProviders('auto', vault).map((p) => PROVIDER_LABELS_AR[p.id] ?? p.id);
   return {
-    choice: getInboxAiProvider(),
+    choice,
     providers: (['auto', 'claude-cli', 'claude', 'gemini', 'ollama'] as const).map((id) => ({
       id,
       labelAr: id === 'auto' ? `حسب ترتيب المساعد (${order.join(' ← ') || 'لا مزوّد'})` : PROVIDER_LABELS_AR[id],

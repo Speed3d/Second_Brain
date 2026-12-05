@@ -606,3 +606,4 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .report-figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .report-figure { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .report-figure strong { font-size: 1.4rem; color: var(--cyan); }
+.report-ai-text h3, .report-ai-text h4 { margin: 10px 0 4px; }
