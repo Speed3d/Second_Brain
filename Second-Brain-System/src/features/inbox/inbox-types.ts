@@ -6,11 +6,13 @@
  *               - يُخزَّن مع المهام (data/tasks/inbox/IN-*.enc.json) مختوماً بمفتاحها TK، ويُزامَن بـ task:inbox/<id>،
  *                 ويدخل النسخة الكاملة لا العائلية. العائلة لا تراه.
  *               - «الاقتراح» (suggestion) من التصنيف المحلي يُحفظ مع العنصر، ولا يُنفَّذ إلا باعتماد القائد.
+ *               - 4.5.1: عنصر «ملف» أو «تسجيل صوتي» يحمل مرفقاً (attachment) مختوماً في data/tasks/blobs/ (inbox-blobs.ts).
+ *                 التسجيل «بانتظار التحويل إلى نص» حتى المرحلة 6 (Whisper).
  * ============================================================================
  */
 
 export const INBOX_ID = /^IN-[a-f0-9]{12}$/;
-export const INBOX_KINDS = ['text', 'link'] as const;
+export const INBOX_KINDS = ['text', 'link', 'file', 'voice'] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
 export const INBOX_STATUSES = ['new', 'filed', 'dismissed'] as const;
 export type InboxStatus = (typeof INBOX_STATUSES)[number];
@@ -18,7 +20,17 @@ export const INBOX_TYPES = ['task', 'decision', 'project', 'note'] as const;
 export type InboxType = (typeof INBOX_TYPES)[number];
 export const INBOX_TYPE_LABELS_AR: Record<InboxType, string> = { task: '✅ مهمة', decision: '🗳️ قرار', project: '💡 فكرة مشروع', note: '📝 ملاحظة' };
 
-export const INBOX_LIMITS = { text: 5000, url: 2000, title: 300, reason: 200, project: 200 } as const;
+export const INBOX_LIMITS = { text: 5000, url: 2000, title: 300, reason: 200, project: 200, fileName: 200, mime: 100 } as const;
+
+/** 4.5.1: مرفق العنصر (البايتات في ملف مختوم منفصل) */
+export interface InboxAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** للتسجيل الصوتي: المدة بالثواني */
+  durationSec: number | null;
+}
 
 export interface InboxSuggestion {
   type: InboxType;
@@ -34,6 +46,8 @@ export interface InboxItem {
   kind: InboxKind;
   text: string;
   url: string | null;
+  /** 4.5.1: للملف والتسجيل الصوتي */
+  attachment: InboxAttachment | null;
   status: InboxStatus;
   suggestion: InboxSuggestion;
   /** ما صار إليه بعد الاعتماد: مهمة (TS-…) أو عقدة معرفة (K-…) */
@@ -80,6 +94,29 @@ export function cleanUrl(v: unknown): string | null {
   return u.toString();
 }
 
+/** اسم ملف آمن للعرض والتنزيل: بلا مسار ولا رموز تحكم */
+export function cleanFileName(v: unknown): string {
+  const raw = str(v, 'اسم الملف', 1000).replace(/^.*[\\/]/, '').replace(/[<>:"|?*]/g, '_').trim();
+  const name = raw.length > INBOX_LIMITS.fileName ? raw.slice(0, INBOX_LIMITS.fileName) : raw;
+  return name || 'ملف';
+}
+
+export function cleanMime(v: unknown): string {
+  const m = typeof v === 'string' ? v.toLowerCase().split(';')[0].trim() : '';
+  return /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,59}$/.test(m) ? m : 'application/octet-stream';
+}
+
+export function validateAttachment(v: unknown): InboxAttachment | null {
+  if (v === undefined || v === null) return null;
+  const o = obj(v, 'المرفق');
+  if (typeof o.id !== 'string' || !/^AT-[a-f0-9]{16}$/.test(o.id)) throw new Error('معرّف المرفق غير صالح.');
+  const size = Number(o.size);
+  if (!Number.isInteger(size) || size < 1 || size > 25 * 1024 * 1024) throw new Error('حجم المرفق غير صالح.');
+  const d = o.durationSec === undefined || o.durationSec === null ? null : Number(o.durationSec);
+  if (d !== null && (!Number.isFinite(d) || d < 0 || d > 24 * 3600)) throw new Error('مدة التسجيل غير صالحة.');
+  return { id: o.id, name: cleanFileName(o.name), mime: cleanMime(o.mime), size, durationSec: d === null ? null : Math.round(d) };
+}
+
 export function validateSuggestion(v: unknown): InboxSuggestion {
   const o = obj(v, 'الاقتراح');
   const due = o.due === undefined || o.due === null || o.due === '' ? null : String(o.due);
@@ -100,7 +137,9 @@ export function validateInbox(v: unknown): InboxItem {
   const kind = oneOf(o.kind, INBOX_KINDS, 'نوع العنصر');
   const text = str(o.text, 'النص', INBOX_LIMITS.text);
   const url = cleanUrl(o.url);
-  if (!text.trim() && !url) throw new Error('عنصر الوارد فارغ.');
+  const attachment = validateAttachment(o.attachment);
+  if ((kind === 'file' || kind === 'voice') !== Boolean(attachment)) throw new Error('الملف والتسجيل الصوتي وحدهما بمرفق.');
+  if (!text.trim() && !url && !attachment) throw new Error('عنصر الوارد فارغ.');
   const status = oneOf(o.status, INBOX_STATUSES, 'حالة العنصر');
   let filedAs: InboxItem['filedAs'] = null;
   if (o.filedAs !== undefined && o.filedAs !== null) {
@@ -115,6 +154,7 @@ export function validateInbox(v: unknown): InboxItem {
     kind,
     text,
     url,
+    attachment,
     status,
     suggestion: validateSuggestion(o.suggestion),
     filedAs: status === 'filed' ? filedAs : null,

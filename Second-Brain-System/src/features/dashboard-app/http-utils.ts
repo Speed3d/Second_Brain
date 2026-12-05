@@ -71,6 +71,11 @@ export interface RouteDefinition {
   requiresSession?: boolean;
   /** للقائد فقط: يتطلب جلسة قائد مفتوحة (بلا جلسة ← 401، وجلسة العائلة ← 403). منذ 3.9.1 (ISS-045) يتضمّن requiresSession */
   commanderOnly?: boolean;
+  /**
+   * 4.5.1: حدّ جسم الطلب لهذا المسار وحده (الافتراضي MAX_REQUEST_BODY_BYTES = 1MB). المرفقات تُرفع JSON
+   * (base64) بحدّ أكبر، فيبقى شرط «application/json» حماية الطلبات من مواقع أخرى كما هو.
+   */
+  maxBodyBytes?: number;
   handler: (ctx: RouteContext) => Promise<void> | void;
 }
 

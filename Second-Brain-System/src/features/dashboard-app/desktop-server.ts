@@ -166,7 +166,7 @@ export function createSecondBrainDesktopServer(): http.Server {
         throw new HttpError(403, 'هذه العملية متاحة للقائد فقط (بكلمة المرور الرئيسية).');
       }
 
-      const body = method === 'GET' ? {} : await readRequestBodyJson(req);
+      const body = method === 'GET' ? {} : await readRequestBodyJson(req, route.maxBodyBytes);
       await route.handler({ req, res, method, pathname: url.pathname, query: url.searchParams, body, session, params });
     } catch (err) {
       if (res.headersSent) return;

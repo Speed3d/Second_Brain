@@ -8,6 +8,8 @@
  *                   🗳️ قرار، أو 💡 فكرة مشروع، أو 📝 ملاحظة ← عقدة معرفة (decision، أو project، أو fact)
  *                   بمصدر «يدوي» وإشارة إلى العنصر (origin.sourceRef = inbox:IN-…).
  *               - التجاهل والاسترجاع والحذف والتعديل (يُعاد التصنيف).
+ *               - 4.5.1: المرفقات والتسجيل الصوتي (captureAttachment): البايتات في ملف مختوم (inbox-blobs.ts)، والعنصر يحمل
+ *                 وصفه. حذف العنصر يحذف مرفقه (ما صار مهمة أو معرفة يبقى، ومعه اسم المرفق في نصه).
  *               لا يُنشأ شيء خارج الوارد إلا بالاعتماد.
  * ============================================================================
  */
@@ -20,7 +22,8 @@ import { readTasks, removeTaskRecord, resolveTasksDir, writeTaskValue } from '..
 import { saveTask } from '../tasks/task-service.ts';
 import { localDay } from '../tasks/task-types.ts';
 import { classifyInbox } from './inbox-classify.ts';
-import { INBOX_ID, INBOX_TYPES, cleanUrl, validateInbox, validateSuggestion, type InboxItem, type InboxType } from './inbox-types.ts';
+import { removeBlob, writeBlob, MAX_ATTACHMENT_BYTES } from './inbox-blobs.ts';
+import { INBOX_ID, INBOX_TYPES, cleanFileName, cleanMime, cleanUrl, validateInbox, validateSuggestion, type InboxItem, type InboxSuggestion, type InboxType } from './inbox-types.ts';
 
 export class InboxError extends Error {}
 
@@ -80,6 +83,7 @@ export function captureInbox(
       kind: url && !text ? 'link' : 'text',
       text,
       url,
+      attachment: null,
       status: 'new',
       suggestion: classifyInbox({ text, url, today, projects }),
       filedAs: null,
@@ -96,15 +100,81 @@ export function updateInboxText(tk: Buffer, id: string, text: unknown, projects:
   const item = getItem(tk, id, dir);
   if (item.status !== 'new') throw new InboxError('يُعدَّل العنصر الجديد وحده.');
   const t = clean(typeof text === 'string' ? text : '').trim();
-  if (!t && !item.url) throw new InboxError('النص فارغ.');
-  const next = wrap(() => validateInbox({ ...item, text: t, kind: item.url && !t ? 'link' : 'text', suggestion: classifyInbox({ text: t, url: item.url, today, projects }), updatedAt: now.toISOString() }));
+  if (!t && !item.url && !item.attachment) throw new InboxError('النص فارغ.');
+  const kind = item.attachment ? item.kind : item.url && !t ? 'link' : 'text';
+  const suggestion = item.attachment && !t ? attachmentSuggestion(item.kind as 'file' | 'voice', item.attachment.name, item.attachment.durationSec) : classifyInbox({ text: t, url: item.url, today, projects });
+  const next = wrap(() => validateInbox({ ...item, text: t, kind, suggestion, updatedAt: now.toISOString() }));
   return writeTaskValue(tk, 'inbox', next, dir);
 }
 
 const NODE_TYPE: Record<Exclude<InboxType, 'task'>, KnowledgeNodeType> = { decision: 'decision', project: 'project', note: 'fact' };
 
 function bodyOf(item: InboxItem): string {
-  return [item.text.trim(), item.url ? `🔗 ${item.url}` : ''].filter(Boolean).join('\n\n');
+  const att = item.attachment ? `${item.kind === 'voice' ? '🎙️ تسجيل صوتي' : '📎 مرفق'} في الوارد: ${item.attachment.name}` : '';
+  return [item.text.trim(), item.url ? `🔗 ${item.url}` : '', att].filter(Boolean).join('\n\n');
+}
+
+function durationAr(sec: number | null): string {
+  if (sec === null) return '';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m ? `${m}:${String(s).padStart(2, '0')} د` : `${s} ث`;
+}
+
+/** اقتراح عنصر المرفق بلا نص: ملاحظة باسم الملف، أو تسجيل ينتظر التحويل إلى نص */
+function attachmentSuggestion(kind: 'file' | 'voice', name: string, durationSec: number | null): InboxSuggestion {
+  if (kind === 'voice') {
+    return { type: 'note', title: `🎙️ تسجيل صوتي${durationSec !== null ? ` (${durationAr(durationSec)})` : ''}`, projectId: null, due: null, reasonAr: 'تسجيل صوتي بانتظار التحويل إلى نص (المرحلة 6). اسمعه واكتب ما فيه إن شئت.' };
+  }
+  return { type: 'note', title: name.replace(/\.[A-Za-z0-9]{1,8}$/, '') || name, projectId: null, due: null, reasonAr: 'ملف مرفق: يُحفظ ملاحظة باسمه.' };
+}
+
+/**
+ * Hint بالعربي: 4.5.1: إلقاء ملف أو تسجيل صوتي. البايتات تُختم في ملف منفصل (حتى 25MB)، والعنصر يحمل الاسم والنوع والحجم.
+ *               نص مرافق (اختياري) يُصنَّف كالنص، وإلا فالاقتراح ملاحظة باسم الملف أو «تسجيل صوتي».
+ */
+export function captureAttachment(
+  tk: Buffer,
+  input: { kind: unknown; name?: unknown; mime?: unknown; data: Buffer; durationSec?: unknown; text?: unknown },
+  projects: Projects,
+  dir: string = resolveTasksDir(),
+  now: Date = new Date(),
+  today: string = localDay(now)
+): InboxItem {
+  const kind = input.kind === 'voice' ? 'voice' : input.kind === 'file' ? 'file' : null;
+  if (!kind) throw new InboxError('نوع المرفق: ملف أو تسجيل صوتي.');
+  if (!Buffer.isBuffer(input.data) || !input.data.length) throw new InboxError('المرفق فارغ.');
+  if (input.data.length > MAX_ATTACHMENT_BYTES) throw new InboxError('المرفق أكبر من 25MB.');
+  const mime = cleanMime(input.mime);
+  // Chrome يسجّل webm و Safari (الماك) mp4، فالامتداد من النوع
+  const ext = mime === 'audio/mp4' ? 'm4a' : mime === 'audio/ogg' ? 'ogg' : mime === 'audio/mpeg' ? 'mp3' : 'webm';
+  const hm = `${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
+  const name = kind === 'voice' ? `تسجيل-${today}-${hm}.${ext}` : cleanFileName(input.name);
+  if (kind === 'voice' && !mime.startsWith('audio/')) throw new InboxError('التسجيل الصوتي يجب أن يكون صوتاً.');
+  const d = input.durationSec === undefined || input.durationSec === null ? null : Math.max(0, Math.round(Number(input.durationSec) || 0));
+  const text = clean(typeof input.text === 'string' ? input.text : '').trim();
+  const blobId = wrap(() => writeBlob(tk, input.data, dir));
+  try {
+    const item = wrap(() =>
+      validateInbox({
+        id: `IN-${crypto.randomBytes(6).toString('hex')}`,
+        kind,
+        text,
+        url: null,
+        attachment: { id: blobId, name, mime, size: input.data.length, durationSec: kind === 'voice' ? d : null },
+        status: 'new',
+        suggestion: text ? classifyInbox({ text, url: null, today, projects }) : attachmentSuggestion(kind, name, kind === 'voice' ? d : null),
+        filedAs: null,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+        filedAt: null,
+      })
+    );
+    return writeTaskValue(tk, 'inbox', item, dir);
+  } catch (err) {
+    removeBlob(blobId, dir);
+    throw err;
+  }
 }
 
 /**
@@ -176,9 +246,10 @@ export function restoreInbox(tk: Buffer, id: string, dir: string = resolveTasksD
   return writeTaskValue(tk, 'inbox', { ...item, status: 'new', updatedAt: now.toISOString() }, dir);
 }
 
-/** حذف عنصر من الوارد. ما صار مهمة أو عقدة يبقى */
+/** حذف عنصر من الوارد ومرفقه. ما صار مهمة أو عقدة يبقى */
 export function deleteInbox(tk: Buffer, id: string, dir: string = resolveTasksDir()): boolean {
-  getItem(tk, id, dir);
+  const item = getItem(tk, id, dir);
+  if (item.attachment) removeBlob(item.attachment.id, dir);
   return removeTaskRecord('inbox', id, dir);
 }
 

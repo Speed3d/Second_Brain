@@ -4,12 +4,160 @@
  *   - خانة إلقاء سريع في أعلاها (والإلقاء الأسرع من زر 📥 في الشريط العلوي، Alt+I).
  *   - تبويبات: 📥 الجديد (لكل عنصر اقتراح التصنيف بسببه، والنوع والعنوان والمشروع والموعد قابلة للتعديل،
  *     و«✅ اعتمد» و«✏️ تعديل» و«🗃️ تجاهل»)، و ✅ المعتمد (وإلى أين ذهب)، و 🗃️ المتجاهَل (واسترجاع).
+ *   - 4.5.1: «📎 أرفق ملفاً» والسحب والإفلات (حتى 25MB)، و«🎙️ سجّل» (MediaRecorder، حتى 10 دقائق، يُحفظ «بانتظار
+ *     التحويل إلى نص»). والمرفق يُعرض في العنصر: صورة، أو مشغّل صوت، أو «⬇️ تنزيل». والأدوات نفسها في نافذة 📥
+ *     (window.SBInboxView.uploadFile و recorderButton و attachDropZone).
  *   لا يُنشأ شيء خارج الوارد إلا بـ «✅ اعتمد». كل نص عبر textContent، والروابط http/https وحدها.
  *   يُنشأ من app.js: window.SBInboxView.create(root, { el, api, button, toast, busy, formatDate, panelTabs, onChange, openTarget }).
  * ============================================================================ */
 'use strict';
 
 (function () {
+  const MAX_BYTES = 25 * 1024 * 1024;
+  const MAX_RECORD_SEC = 600;
+
+  function readAsBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1] || '');
+      r.onerror = () => reject(r.error || new Error('تعذرت قراءة الملف.'));
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function sizeAr(n) {
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return n + 'B';
+  }
+
+  /** رفع ملف أو تسجيل إلى الوارد. h: { api, toast } */
+  async function uploadFile(file, h, extra) {
+    if (!file || !file.size) throw new Error('الملف فارغ.');
+    if (file.size > MAX_BYTES) throw new Error('«' + (file.name || 'الملف') + '» أكبر من 25MB (' + sizeAr(file.size) + ').');
+    const dataBase64 = await readAsBase64(file);
+    const r = await h.api('/api/inbox/upload', {
+      kind: (extra && extra.kind) || 'file',
+      name: file.name || '',
+      mime: file.type || 'application/octet-stream',
+      dataBase64: dataBase64,
+      durationSec: extra && extra.durationSec !== undefined ? extra.durationSec : undefined,
+    });
+    h.toast(r.messageAr, 'ok');
+    return r;
+  }
+
+  /** رفع ملفات متعددة واحداً واحداً، ثم onDone */
+  async function uploadMany(files, h, onDone) {
+    for (const f of Array.from(files || [])) {
+      try {
+        await uploadFile(f, h);
+      } catch (e) {
+        h.toast('❌ ' + e.message, 'error');
+      }
+    }
+    if (onDone) await onDone();
+  }
+
+  /** منطقة إفلات: الملفات تُرفع، والرابط أو النص المسحوب يُكتب في الخانة */
+  function attachDropZone(zone, h, textarea, onDone) {
+    zone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      zone.classList.add('is-over');
+    });
+    zone.addEventListener('dragleave', (e) => {
+      if (!zone.contains(e.relatedTarget)) zone.classList.remove('is-over');
+    });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      zone.classList.remove('is-over');
+      const dt = e.dataTransfer;
+      if (dt.files && dt.files.length) return uploadMany(dt.files, h, onDone);
+      const text = dt.getData('text/uri-list') || dt.getData('text/plain');
+      if (text && textarea) {
+        textarea.value = (textarea.value ? textarea.value + '\n' : '') + text.trim();
+        textarea.focus();
+      }
+    });
+  }
+
+  /** زر «📎 أرفق ملفاً» بخانة ملفات مخفية */
+  function attachButton(h, onDone) {
+    const input = h.el('input', { attrs: { type: 'file', multiple: 'multiple', hidden: 'hidden', 'aria-hidden': 'true' } });
+    const btn = h.button('📎 أرفق ملفاً', 'btn-ghost btn-sm', () => input.click(), { title: 'حتى 25MB للملف' });
+    input.addEventListener('change', async () => {
+      const files = input.files;
+      await h.busy(btn, () => uploadMany(files, h, onDone));
+      input.value = '';
+    });
+    return h.el('span', { children: [btn, input] });
+  }
+
+  /** زر «🎙️ سجّل»: يبدأ ويوقف، ويرفع التسجيل «بانتظار التحويل إلى نص» */
+  function recorderButton(h, onDone) {
+    const st = { rec: null, stream: null, chunks: [], started: 0, timer: null };
+    const btn = h.button('🎙️ سجّل', 'btn-ghost btn-sm', () => (st.rec ? stop() : start()), { 'aria-pressed': 'false' });
+    const label = () => {
+      const sec = Math.floor((Date.now() - st.started) / 1000);
+      btn.textContent = '⏹️ أوقف (' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ')';
+      if (sec >= MAX_RECORD_SEC) stop();
+    };
+    async function start() {
+      if (!window.MediaRecorder || !navigator.mediaDevices) return h.toast('❌ المتصفح لا يدعم التسجيل الصوتي.', 'error');
+      try {
+        st.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        return h.toast('❌ لم يُسمح باستعمال الميكروفون: ' + (e.message || e.name), 'error');
+      }
+      const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+      st.rec = type ? new MediaRecorder(st.stream, { mimeType: type }) : new MediaRecorder(st.stream);
+      st.chunks = [];
+      st.rec.ondataavailable = (e) => e.data && e.data.size && st.chunks.push(e.data);
+      st.rec.onstop = async () => {
+        const sec = Math.round((Date.now() - st.started) / 1000);
+        const mime = (st.rec.mimeType || 'audio/webm').split(';')[0];
+        const blob = new Blob(st.chunks, { type: mime });
+        st.stream.getTracks().forEach((t) => t.stop());
+        st.rec = null;
+        clearInterval(st.timer);
+        btn.textContent = '🎙️ سجّل';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.classList.remove('is-recording');
+        if (!blob.size) return h.toast('❌ التسجيل فارغ.', 'error');
+        try {
+          await uploadFile(blob, h, { kind: 'voice', durationSec: sec });
+          if (onDone) await onDone();
+        } catch (e) {
+          h.toast('❌ ' + e.message, 'error');
+        }
+      };
+      st.started = Date.now();
+      st.rec.start(1000);
+      st.timer = setInterval(label, 500);
+      label();
+      btn.setAttribute('aria-pressed', 'true');
+      btn.classList.add('is-recording');
+    }
+    function stop() {
+      if (st.rec && st.rec.state !== 'inactive') st.rec.stop();
+    }
+    return btn;
+  }
+
+  /** عرض مرفق العنصر: صورة، أو مشغّل صوت، أو تنزيل */
+  function attachmentView(it, h) {
+    const a = it.attachment;
+    if (!a) return null;
+    const src = '/api/inbox/attachment?id=' + encodeURIComponent(it.id);
+    // الاسم في <bdi>: اسم لاتيني أو بأرقام لا يقلب ترتيب السطر العربي
+    const meta = h.el('span', { className: 'small muted', children: [h.el('span', { text: it.kind === 'voice' ? '🎙️ ' : '📎 ' }), h.el('bdi', { text: a.name }), h.el('span', { text: ' · ' + sizeAr(a.size) })] });
+    const dl = h.el('a', { className: 'btn btn-ghost btn-sm', text: '⬇️ تنزيل', attrs: { href: src + '&download=1', download: a.name } });
+    let preview = null;
+    if (/^image\/(png|jpeg|gif|webp)$/.test(a.mime)) preview = h.el('img', { className: 'inbox-thumb', attrs: { src: src, alt: a.name, loading: 'lazy' } });
+    else if (/^audio\//.test(a.mime)) preview = h.el('audio', { attrs: { controls: 'controls', preload: 'none', src: src } });
+    return h.el('div', { className: 'inbox-attachment', children: [preview, h.el('div', { className: 'row', children: [meta, dl] })].filter(Boolean) });
+  }
+
   function create(root, h) {
     const el = h.el;
     const st = { data: null };
@@ -33,6 +181,7 @@
     const capText = el('textarea', { attrs: { rows: '2', maxlength: '5000', placeholder: '📥 ألقِ فكرة أو رابطاً… (Enter للحفظ، Shift+Enter لسطر جديد)', 'aria-label': 'فكرة أو رابط' } });
     const capBtn = el('button', { className: 'btn btn-primary', text: '📥 إلى الوارد', attrs: { type: 'submit' } });
     const capForm = el('form', { className: 'inbox-capture', children: [capText, capBtn] });
+    const tools = el('div', { className: 'card-actions', children: [attachButton(h, () => load()), recorderButton(h, () => load())] });
     capForm.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!capText.value.trim()) return capText.focus();
@@ -56,7 +205,11 @@
     const filedPane = el('div', { className: 'stack' });
     const dismissedPane = el('div', { className: 'stack' });
     root.replaceChildren(
-      el('div', { className: 'card', children: [capForm, el('p', { className: 'small muted', text: 'كل ما يخطر لك يُلقى هنا بسرعة، والبرنامج يقترح مكانه. لا يُنشأ شيء إلا حين تضغط «✅ اعتمد». ومن أي صفحة: زر 📥 في الأعلى أو Alt+I.' })] }),
+      (function () {
+        const card = el('div', { className: 'card inbox-drop', children: [capForm, tools, el('p', { className: 'small muted', text: 'كل ما يخطر لك يُلقى هنا بسرعة، والبرنامج يقترح مكانه. لا يُنشأ شيء إلا حين تضغط «✅ اعتمد». اسحب الملفات إلى هنا (حتى 25MB للملف)، أو سجّل فكرتك بصوتك. ومن أي صفحة: زر 📥 في الأعلى أو Alt+I.' })] });
+        attachDropZone(card, h, capText, () => load());
+        return card;
+      })(),
       summary,
       ...h.panelTabs('inbox', [
         { id: 'new', label: '📥 الجديد', children: [newPane] },
@@ -104,6 +257,7 @@
           el('div', { className: 'row', children: [el('strong', { text: it.typeAr }), el('span', { className: 'small muted', text: h.formatDate(it.createdAt) })] }),
           body,
           it.url ? linkOf(it.url) : null,
+          attachmentView(it, h),
           el('p', { className: 'small muted', text: '💡 الاقتراح: ' + it.typeAr + ' — ' + sg.reasonAr }),
           el('div', { className: 'inbox-file', children: [labeled('النوع', type), labeled('العنوان', title, 'grow'), labeled('المشروع', project), dueRow] }),
           el('div', {
@@ -125,7 +279,7 @@
       if (kind === 'dismissed') actions.push(h.button('↩️ استرجع', 'btn-ghost btn-sm', (e) => h.busy(e.currentTarget, async () => (h.toast((await h.api('/api/inbox/restore', { id: it.id })).messageAr, 'ok'), await load()))));
       actions.push(
         h.button('🗑️', 'btn-ghost btn-sm', (e) => {
-          if (!window.confirm('حذف هذا العنصر من الوارد؟' + (kind === 'filed' ? ' ما صار مهمة أو معرفة يبقى.' : ''))) return;
+          if (!window.confirm('حذف هذا العنصر من الوارد؟' + (it.attachment ? ' ومرفقه «' + it.attachment.name + '» يُحذف معه.' : '') + (kind === 'filed' ? ' ما صار مهمة أو معرفة يبقى.' : ''))) return;
           h.busy(e.currentTarget, async () => (h.toast((await h.api('/api/inbox/delete', { id: it.id })).messageAr, 'ok'), await load()));
         }, { title: 'حذف' })
       );
@@ -135,6 +289,7 @@
           el('div', { className: 'row', children: [el('strong', { text: (kind === 'filed' ? it.typeAr + ': ' : '') + (it.suggestion.title || it.text.slice(0, 80)) }), el('span', { className: 'small muted', text: h.formatDate(it.filedAt || it.updatedAt) + (where ? ' · ' + where : '') })] }),
           it.text && it.text !== it.suggestion.title ? el('p', { className: 'small muted pre-wrap', text: it.text.slice(0, 400) }) : null,
           it.url ? linkOf(it.url) : null,
+          attachmentView(it, h),
           el('div', { className: 'card-actions', children: actions }),
         ].filter(Boolean),
       });
@@ -142,7 +297,7 @@
 
     function render() {
       const d = st.data;
-      summary.textContent = d.counts.new ? '📥 ' + d.counts.new + ' في الوارد تنتظر مكانها.' : '✨ الوارد فارغ.';
+      summary.textContent = (d.counts.new ? '📥 ' + d.counts.new + ' في الوارد تنتظر مكانها.' : '✨ الوارد فارغ.') + (d.attachments && d.attachments.count ? ' 📎 المرفقات: ' + d.attachments.count + ' (' + sizeAr(d.attachments.bytes) + ').' : '') + (d.attachments && d.attachments.warnAr ? ' ' + d.attachments.warnAr : '');
       newPane.replaceChildren(...(d.items.length ? d.items.map(newCard) : [el('div', { className: 'empty-state', text: '✨ لا جديد. ألقِ فكرة من الخانة أعلاه أو من زر 📥.' })]));
       filedPane.replaceChildren(...(d.filed.length ? d.filed.map((x) => oldCard(x, 'filed')) : [el('div', { className: 'empty-state', text: 'لم يُعتمد شيء بعد.' })]));
       dismissedPane.replaceChildren(...(d.dismissed.length ? d.dismissed.map((x) => oldCard(x, 'dismissed')) : [el('div', { className: 'empty-state', text: 'لا متجاهَل.' })]));
@@ -164,5 +319,5 @@
     return { load: load, clear: clear, focus: () => capText.focus() };
   }
 
-  window.SBInboxView = { create: create };
+  window.SBInboxView = { create: create, uploadFile: uploadFile, uploadMany: uploadMany, recorderButton: recorderButton, attachButton: attachButton, attachDropZone: attachDropZone };
 })();

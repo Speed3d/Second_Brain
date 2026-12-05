@@ -53,6 +53,7 @@ import { runTasksTests } from './38-tasks.test.ts';
 import { runBoardAndGrowthTests } from './39-board-and-growth.test.ts';
 import { runTaskSuggestTests } from './40-task-suggest.test.ts';
 import { runInboxTests } from './41-inbox.test.ts';
+import { runInboxAttachmentTests } from './42-inbox-attachments.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -268,6 +269,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '41. اختبارات صندوق الوارد الذكي (التصنيف المحلي، والإلقاء والتعديل والتجاهل، والاعتماد إلى مهمة أو عقدة معرفة، والتشفير والنسخ، والمزامنة بين جهازين، والمسارات للقائد وحده)',
       file: 'tests/41-inbox.test.ts',
       runner: runInboxTests,
+    },
+    {
+      name: '42. اختبارات مرفقات الوارد والتسجيل الصوتي (الختم بالمعرّف وكشف التلاعب والحد 25MB، والإلقاء والتنقية، والاعتماد والنسخ، والمزامنة بالبايتات نفسها، وحماية العرض: الصور والصوت وحدها داخل الصفحة بسياسة sandbox، وحد الجسم للرفع وحده)',
+      file: 'tests/42-inbox-attachments.test.ts',
+      runner: runInboxAttachmentTests,
     },
   ];
 

@@ -15,6 +15,7 @@
  *                 know:edge/<id>   الختم عشوائي، فالعقدة نفسها على جهازين تعطي البصمة نفسها، والدفعة مشفّرة أصلاً.
  *                 know:review/<id> عنصر في قائمة مراجعة المعرفة (4.0.1)، فالموافقة على جهاز تصل إلى الآخر.
  *               - task:task/<id>   مهمة (4.4.0)، و task:goal/<id> هدف، و task:done/<id> سجل إنجاز، و task:growth/<id> عقدة تطور (4.4.1)، و task:inbox/<id> عنصر وارد (4.5.0). المحتوى منطقي (JSON)
+ *                 و task:blob/<id> مرفق وارد (4.5.1): محتواه بايتاته المختومة كما هي (ثابتة، فالبصمة واحدة على الجهازين)،
  *                 كالمعرفة، ويُختم محلياً بمفتاح المهام (TK مشتق من مفتاح المعرفة).
  *               كل سجل محتواه بايتات، وبصمته SHA-256. التطبيق على الجهاز يتم كمعاملة: إن فشل أي سجل
  *               تُعاد السجلات التي تغيّرت إلى ما كانت عليه.
@@ -36,6 +37,7 @@ import type { SyncContext } from './sync-context.ts';
 import { deriveKnowledgeKey, listKnowledgeFiles, openKnowledgeRecord, removeKnowledgeRecord, validateKnowledgeValue, writeKnowledgeValue, type KnowledgeRecordKind } from '../knowledge/knowledge-store.ts';
 import { refreshKnowledgeExport } from '../knowledge/obsidian-export.ts';
 import { deriveTaskKey, listTaskFiles, openTaskRecord, removeTaskRecord, validateTaskValue, writeTaskValue, type TaskRecordKind } from '../tasks/task-store.ts';
+import { listBlobFiles, removeBlob, writeSealedBlob } from '../inbox/inbox-blobs.ts';
 import type { WatchedProjectConfig } from '../../shared/types.ts';
 
 /** ملفات Obsidian الخاصة بواجهة كل جهاز (لا تُزامَن) */
@@ -181,6 +183,8 @@ export function readLocalRecords(ctx: SyncContext, vault: UnlockedVault): Record
         // تالف أو بمفتاح آخر: يبقى على القرص ولا يُنشر
       }
     }
+    // 4.5.1: مرفقات الوارد: البايتات المختومة كما هي (لا فك تشفير في كل دورة). المستقبِل يتحقق قبل الكتابة
+    for (const b of listBlobFiles(tasksDir(ctx))) map.set(`task:blob/${b.id}`, fs.readFileSync(b.file));
   }
   // ISS-025: المفتاح دائماً بصيغة NFC. الملف ذو الاسم المركّب يتقدّم إن وُجد اسمان للملف نفسه
   const later: Array<{ rel: string; file: string }> = [];
@@ -380,8 +384,13 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     if (!kk) throw new Error('سجلات المهام تحتاج جلسة القائد.');
     const tk = deriveTaskKey(kk);
     for (const w of taskWrites) {
-      const m = /^(task|goal|done|growth|inbox)\/(.+)$/.exec(recordId(w.key));
+      const m = /^(task|goal|done|growth|inbox|blob)\/(.+)$/.exec(recordId(w.key));
       if (!m) throw new Error(`مفتاح مهام غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
+      if (m[1] === 'blob') {
+        if (w.content === null) removeBlob(m[2], tasksDir(ctx));
+        else writeSealedBlob(tk, m[2], w.content, tasksDir(ctx));
+        continue;
+      }
       const kind = m[1] as TaskRecordKind;
       if (w.content === null) {
         removeTaskRecord(kind, m[2], tasksDir(ctx));

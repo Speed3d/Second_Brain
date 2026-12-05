@@ -3786,6 +3786,18 @@
         toggleInboxPopover(true);
       }
     });
+    // 4.5.1: في نافذة 📥: «📎 أرفق ملفاً» و«🎙️ سجّل» والإفلات على النافذة (الأدوات من inbox-view.js)
+    if (window.SBInboxView && window.SBInboxView.recorderButton) {
+      const hh = { el: el, api: api, button: button, toast: toast, busy: busy };
+      const after = async () => {
+        $('#inboxQuickNote').textContent = '✅ في الوارد. ألقِ التالي، أو افتح الوارد لتعتمد.';
+        await refreshInboxBadge();
+        if (inboxUi.view && state.view === 'inbox') await inboxUi.view.load();
+        if (state.view === 'command') loadDecisions();
+      };
+      $('#inboxQuickTools').replaceChildren(window.SBInboxView.attachButton(hh, after), window.SBInboxView.recorderButton(hh, after));
+      window.SBInboxView.attachDropZone($('#inboxPopover'), hh, $('#inboxQuickText'), after);
+    }
     $('#inboxQuickText').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();

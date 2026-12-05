@@ -9,6 +9,10 @@
  *               - POST /api/inbox/update   { id, text } تعديل النص وإعادة التصنيف.
  *               - POST /api/inbox/file     { id, type, title, projectId, due } الاعتماد: مهمة أو عقدة معرفة.
  *               - POST /api/inbox/dismiss و /restore و /delete   { id }
+ *               - 4.5.1: POST /api/inbox/upload  { kind: file|voice, name, mime, dataBase64, durationSec?, text? } (JSON بحد 36MB،
+ *                        فالمرفق حتى 25MB بعد فك base64).
+ *                        GET  /api/inbox/attachment?id=IN-…  المرفق مفكوكاً: الصور والصوت تُعرض داخل الصفحة بسياسة
+ *                        «sandbox» وبلا تخمين نوع، وما سواها تنزيل فقط (لا يُعرض HTML أو SVG مرفوع داخل البرنامج أبداً).
  * ============================================================================
  */
 
@@ -16,7 +20,8 @@ import { loadSystemConfig } from '../../../core/config-manager.ts';
 import { deriveKnowledgeKey } from '../../knowledge/knowledge-store.ts';
 import { deriveTaskKey, readTasks } from '../../tasks/task-store.ts';
 import { isDay, localDay } from '../../tasks/task-types.ts';
-import { captureInbox, deleteInbox, dismissInbox, fileInbox, inboxNewCount, restoreInbox, updateInboxText } from '../../inbox/inbox-service.ts';
+import { captureAttachment, captureInbox, deleteInbox, dismissInbox, fileInbox, inboxNewCount, restoreInbox, updateInboxText } from '../../inbox/inbox-service.ts';
+import { ATTACHMENTS_WARN_BYTES, MAX_ATTACHMENT_BYTES, listBlobFiles, readBlob } from '../../inbox/inbox-blobs.ts';
 import { INBOX_ID, INBOX_TYPE_LABELS_AR, type InboxItem } from '../../inbox/inbox-types.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import { dayAr } from './task-routes.ts';
@@ -42,6 +47,26 @@ function idOf(v: unknown): string {
 
 function projectsList(): Array<{ id: string; name: string }> {
   return loadSystemConfig().watchedProjects.map((p) => ({ id: p.id, name: p.name }));
+}
+
+/** الأنواع التي تُعرض داخل الصفحة (صور وصوت). SVG خارجها: قد يحمل سكربتاً */
+export const INLINE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/x-wav']);
+
+export function bytesAr(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)}KB`;
+  return `${n}B`;
+}
+
+/** مجموع المرفقات على هذا الجهاز وتنبيهه (قرار القائد: تنبيه إن كبر) */
+function attachmentsUsage(): { bytes: number; count: number; warnAr: string | null } {
+  const files = listBlobFiles();
+  const bytes = files.reduce((a, f) => a + f.size, 0);
+  return {
+    bytes,
+    count: files.length,
+    warnAr: bytes > ATTACHMENTS_WARN_BYTES ? `⚠️ المرفقات ${bytesAr(bytes)}: تكبر النسخ الكاملة في Drive (آخر 10 تُبقى). احذف ما لم تعد تحتاجه من الوارد.` : null,
+  };
 }
 
 function itemView(it: InboxItem, projects: Map<string, string>): Record<string, unknown> {
@@ -81,6 +106,8 @@ export function getInboxRoutes(): RouteDefinition[] {
           types: Object.entries(INBOX_TYPE_LABELS_AR).map(([id, labelAr]) => ({ id, labelAr })),
           projects: list,
           today: localDay(),
+          attachments: attachmentsUsage(),
+          maxAttachmentBytes: MAX_ATTACHMENT_BYTES,
         });
       },
     },
@@ -99,6 +126,47 @@ export function getInboxRoutes(): RouteDefinition[] {
       handler: ({ res, body, session }) => {
         const it = run(() => captureInbox(keysOf(session).tk, { text: body.text, url: body.url }, projectsList()));
         sendJson(res, 200, { ok: true, item: it, messageAr: `📥 في الوارد. الاقتراح: ${INBOX_TYPE_LABELS_AR[it.suggestion.type]}.` });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/inbox/upload',
+      ...commander,
+      // 25MB بعد base64 (×4/3) مع هامش للحقول الأخرى
+      maxBodyBytes: Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 64 * 1024,
+      handler: ({ res, body, session }) => {
+        const b64 = typeof body.dataBase64 === 'string' ? body.dataBase64 : '';
+        if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new HttpError(400, 'بيانات المرفق غير صالحة.');
+        const data = Buffer.from(b64, 'base64');
+        if (data.length > MAX_ATTACHMENT_BYTES) throw new HttpError(413, 'المرفق أكبر من 25MB.');
+        const it = run(() => captureAttachment(keysOf(session).tk, { kind: body.kind, name: body.name, mime: body.mime, data, durationSec: body.durationSec, text: body.text }, projectsList()));
+        const usage = attachmentsUsage();
+        sendJson(res, 200, {
+          ok: true,
+          item: it,
+          messageAr: (it.kind === 'voice' ? '🎙️ حُفظ التسجيل في الوارد (بانتظار التحويل إلى نص).' : `📎 حُفظ «${it.attachment!.name}» في الوارد (${bytesAr(it.attachment!.size)}).`) + (usage.warnAr ? ` ${usage.warnAr}` : ''),
+        });
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/inbox/attachment',
+      ...commander,
+      handler: ({ res, query, session }) => {
+        const { tk } = keysOf(session);
+        const item = readTasks(tk).inbox.get(idOf(query.get('id')));
+        if (!item || !item.attachment) throw new HttpError(404, 'لا مرفق لهذا العنصر.');
+        const data = run(() => readBlob(tk, item.attachment!.id));
+        const inline = INLINE_MIME.has(item.attachment.mime) && query.get('download') !== '1';
+        const ascii = item.attachment.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': inline ? item.attachment.mime : 'application/octet-stream',
+          'Content-Length': String(data.length),
+          'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(item.attachment.name)}`,
+          'Content-Security-Policy': "sandbox; default-src 'none'",
+          'Cache-Control': 'no-store',
+        });
+        res.end(data);
       },
     },
     {

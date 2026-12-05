@@ -565,3 +565,10 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .inbox-file input[type=text] { width: 100%; }
 .inbox-item.is-done strong { opacity: 0.65; }
 #inboxBtn .badge { margin-inline-start: 4px; }
+
+/* ===================== 4.5.1: مرفقات الوارد والتسجيل ===================== */
+.inbox-drop.is-over, .inbox-popover.is-over { outline: 2px dashed var(--cyan); outline-offset: 4px; }
+.inbox-attachment { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.inbox-attachment audio { width: min(100%, 420px); }
+.inbox-thumb { max-width: min(100%, 320px); max-height: 220px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--panel); }
+.btn.is-recording { border-color: var(--rose); color: var(--rose); }
