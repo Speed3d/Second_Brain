@@ -104,7 +104,7 @@ export function isExpectedBackupEntry(rel: string): boolean {
     // 4.2.0: جسر الوكلاء
     /(^|\/)data\/agent-bridge\/(agents\/A-[a-z0-9][a-z0-9-]{1,39}|threads\/T-[a-f0-9]{12}|charters\/C-[a-f0-9]{12}-v[0-9]{1,4}|messages\/M-[a-f0-9]{16})\.enc\.json$/.test(rel) ||
     // 4.4.0: المهام والأهداف وسجل الإنجازات
-    /(^|\/)data\/tasks\/(tasks\/TS-[a-f0-9]{12}|goals\/GL-[a-f0-9]{12}|done\/AC-[a-f0-9]{16}|growth\/GR-[a-f0-9]{12})\.enc\.json$/.test(rel)
+    /(^|\/)data\/tasks\/(tasks\/TS-[a-f0-9]{12}|goals\/GL-[a-f0-9]{12}|done\/AC-[a-f0-9]{16}|growth\/GR-[a-f0-9]{12}|inbox\/IN-[a-f0-9]{12})\.enc\.json$/.test(rel)
   );
 }
 

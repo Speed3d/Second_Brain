@@ -200,6 +200,7 @@
     if (view === 'settings') requireSettingsAuth();
     if (view === 'command') loadDecisions();
     if (view === 'tasks') loadTasksView();
+    if (view === 'inbox') loadInboxView();
     if (view === 'sync') loadSync();
     if (view === 'knowledge') loadKnowledgeView();
     if (view === 'knowledge') loadKnowledge();
@@ -502,13 +503,16 @@
     decisionsBusy = true;
     const items = [];
     try {
-      const [bridgeState, knowledge, tasks] = await Promise.all([
+      const [bridgeState, knowledge, tasks, inbox] = await Promise.all([
         api('/api/bridge/state').catch(() => null),
         api('/api/knowledge/status').catch(() => null),
         api('/api/tasks/summary').catch(() => null),
+        api('/api/inbox/count').catch(() => null),
       ]);
       if (bridgeState) setBridgeBadge(bridgeState.pendingCount);
       if (tasks) setTasksBadge(tasks.overdue);
+      if (inbox) setInboxBadge(inbox.new);
+      if (inbox && inbox.new) items.push({ icon: '📥', text: 'في الوارد تنتظر مكانها', count: inbox.new, go: () => setView('inbox') });
       if (tasks && tasks.overdue) items.push({ icon: '⏰', text: 'مهام متأخرة', count: tasks.overdue, go: () => setView('tasks') });
       if (bridgeState && bridgeState.pendingCount) items.push({ icon: '🌉', text: 'جولات في الجسر تنتظر موافقتك', count: bridgeState.pendingCount, go: () => setView('bridge') });
       if (knowledge && knowledge.pendingReview) items.push({ icon: '🧾', text: 'اقتراحات في قائمة مراجعة المعرفة', count: knowledge.pendingReview, go: () => openKnowledgeTab('review') });
@@ -1548,6 +1552,89 @@
     }
     try {
       await tasksUi.view.load();
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
+  }
+
+  // ===================== 4.5.0: «📥 صندوق الوارد» =====================
+  const inboxUi = { view: null };
+
+  function setInboxBadge(count) {
+    const b = $('#inboxBadge');
+    if (!b) return;
+    b.textContent = String(count || 0);
+    b.hidden = !count;
+  }
+
+  async function refreshInboxBadge() {
+    if (!isCommander()) return setInboxBadge(0);
+    try {
+      setInboxBadge((await api('/api/inbox/count')).new);
+    } catch (e) {
+      /* الشارة تجميلية */
+    }
+  }
+
+  function toggleInboxPopover(open) {
+    const pop = $('#inboxPopover');
+    const show = open === undefined ? pop.hidden : open;
+    if (show && !isCommander()) return;
+    pop.hidden = !show;
+    $('#inboxBtn').setAttribute('aria-expanded', String(show));
+    if (show) {
+      toggleSyncPopover(false);
+      $('#inboxQuickText').focus();
+    }
+  }
+
+  async function quickSaveInbox(btn) {
+    const ta = $('#inboxQuickText');
+    if (!ta.value.trim()) return ta.focus();
+    await busy(btn, async () => {
+      const r = await api('/api/inbox/capture', { text: ta.value });
+      ta.value = '';
+      toast(r.messageAr, 'ok');
+      $('#inboxQuickNote').textContent = '✅ ' + r.messageAr + ' ألقِ التالية، أو افتح الوارد لتعتمد.';
+      await refreshInboxBadge();
+      if (inboxUi.view && state.view === 'inbox') await inboxUi.view.load();
+      if (state.view === 'command') loadDecisions();
+      ta.focus();
+    });
+  }
+
+  /** فتح ما صار إليه عنصر معتمد: المهام، أو العقدة في المعرفة */
+  function openInboxTarget(filedAs) {
+    if (filedAs.type === 'task') setView('tasks');
+    else openKnowledgeAt(filedAs.ref, [filedAs.ref]);
+  }
+
+  async function loadInboxView() {
+    const ok = isCommander();
+    showWhen($('#inboxBody'), ok);
+    showWhen($('#inboxLockedNote'), !ok);
+    if (!ok) {
+      if (inboxUi.view) inboxUi.view.clear();
+      setInboxBadge(0);
+      return;
+    }
+    if (!inboxUi.view && window.SBInboxView) {
+      inboxUi.view = window.SBInboxView.create($('#inboxBody'), {
+        el: el,
+        api: api,
+        button: button,
+        toast: toast,
+        busy: busy,
+        formatDate: formatDateAr,
+        panelTabs: panelTabs,
+        onChange: setInboxBadge,
+        openTarget: openInboxTarget,
+      });
+      showPanelTab('inbox', store.get('tab.inbox', 'new'), false);
+    }
+    if (!inboxUi.view) return;
+    try {
+      await inboxUi.view.load();
     } catch (err) {
       toast('❌ ' + err.message, 'error');
     }
@@ -3493,6 +3580,9 @@
     'settings-gate': (b) => showSettingsGate(b.dataset.gate),
     'panel-tab': (b) => showPanelTab(b.dataset.group, b.dataset.tab),
     'sync-popover': () => toggleSyncPopover(),
+    'inbox-popover': () => toggleInboxPopover(),
+    'inbox-quick-save': (b) => quickSaveInbox(b),
+    'inbox-open': () => (toggleInboxPopover(false), setView('inbox')),
     'open-settings-gate': (b) => openSettingsGate(b.dataset.gate),
     'sync-now': (b) => syncAction(b, '/api/sync/now'),
     'restart-server': (b) => restartServer(b),
@@ -3683,6 +3773,24 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('#syncPopover').hidden) toggleSyncPopover(false);
+      if (e.key === 'Escape' && !$('#inboxPopover').hidden) toggleInboxPopover(false);
+    });
+    // 4.5.0: نافذة الوارد تُغلق بالضغط خارجها، و Alt+I يفتحها من أي صفحة (للقائد)
+    document.addEventListener('click', (e) => {
+      const pop = $('#inboxPopover');
+      if (pop && !pop.hidden && !e.target.closest('.inbox-pop-wrap')) toggleInboxPopover(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyI' && isCommander()) {
+        e.preventDefault();
+        toggleInboxPopover(true);
+      }
+    });
+    $('#inboxQuickText').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        quickSaveInbox($('[data-action="inbox-quick-save"]'));
+      }
     });
 
     document.addEventListener('click', (e) => {

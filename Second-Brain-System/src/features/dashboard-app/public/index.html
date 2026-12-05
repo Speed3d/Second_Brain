@@ -16,6 +16,7 @@
   <script src="/assets/graph-view.js" defer></script>
   <script src="/assets/agent-bridge-view.js" defer></script>
   <script src="/assets/tasks-view.js" defer></script>
+  <script src="/assets/inbox-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -40,6 +41,20 @@
     <div class="sync-pop-wrap" data-commander-only>
       <button type="button" class="sync-btn" id="syncBtn" data-action="sync-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="syncPopover">⏸️ المزامنة</button>
       <div class="sync-popover" id="syncPopover" role="dialog" aria-label="حالة المزامنة" hidden></div>
+    </div>
+
+    <!-- 4.5.0 (docs/12 القسم 3.5): إلقاء سريع في صندوق الوارد من أي صفحة (Alt+I)، وشارة بعدد الجديد -->
+    <div class="sync-pop-wrap inbox-pop-wrap" data-commander-only>
+      <button type="button" class="sync-btn" id="inboxBtn" data-action="inbox-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="inboxPopover" title="صندوق الوارد (Alt+I)">📥 الوارد <span class="badge warn" id="inboxBadge" hidden>0</span></button>
+      <div class="sync-popover inbox-popover" id="inboxPopover" role="dialog" aria-label="ألقِ في الوارد" hidden>
+        <div class="sync-pop-head"><strong>📥 ألقِ في الوارد</strong></div>
+        <textarea id="inboxQuickText" rows="3" maxlength="5000" placeholder="فكرة، أو مهمة، أو رابط… (Enter للحفظ، Shift+Enter لسطر جديد)" aria-label="فكرة أو رابط"></textarea>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="inbox-quick-save">📥 احفظ</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="inbox-open">📂 افتح الوارد</button>
+        </div>
+        <p class="small muted" id="inboxQuickNote">البرنامج يقترح مكانها، وأنت تعتمد من صفحة الوارد.</p>
+      </div>
     </div>
 
     <div class="mode-switch" role="tablist" aria-label="الوضع">
@@ -126,6 +141,13 @@
         <div class="view-head"><h1 id="h-tasks">✅ المهام والأهداف</h1></div>
         <div class="empty-state" id="tasksLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض مهامك (مشفّرة بمفتاحك).</div>
         <div data-commander-only data-shown-when="0" id="tasksBody" hidden></div>
+      </section>
+
+      <!-- 4.5.0: صندوق الوارد (صفحة بلا زر في الشريط الجانبي: تُفتح من 📥 ومن «بانتظار قرارك») -->
+      <section class="view" data-panel="inbox" aria-labelledby="h-inbox" hidden>
+        <div class="view-head"><h1 id="h-inbox">📥 صندوق الوارد</h1></div>
+        <div class="empty-state" id="inboxLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض الوارد (مشفّر بمفتاحك).</div>
+        <div data-commander-only data-shown-when="0" id="inboxBody" hidden></div>
       </section>
 
       <!-- المشاريع -->

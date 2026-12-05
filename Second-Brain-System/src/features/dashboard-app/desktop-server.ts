@@ -45,6 +45,7 @@ import { getMcpRoutes } from './routes/mcp-routes.ts';
 import { getKnowledgeRoutes } from './routes/knowledge-routes.ts';
 import { getBridgeRoutes } from './routes/bridge-routes.ts';
 import { getTaskRoutes } from './routes/task-routes.ts';
+import { getInboxRoutes } from './routes/inbox-routes.ts';
 import { getStateRoutes } from './routes/state-routes.ts';
 import { getVaultSession, peekActiveVault } from './session-manager.ts';
 
@@ -94,6 +95,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getKnowledgeRoutes(),
     ...getBridgeRoutes(),
     ...getTaskRoutes(),
+    ...getInboxRoutes(),
     ...getMaintenanceRoutes(),
     ...getConversationRoutes(),
     ...getVoiceRoutes(),

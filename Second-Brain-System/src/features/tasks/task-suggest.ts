@@ -182,6 +182,20 @@ function sentences(text: string): string[] {
 /** المهمة في جملة القائد تنتهي عند أول فاصلة أو «ثم» («ذكّرني بكذا غداً، وساعدني بخطة»)، والموعد من الجملة كلها */
 const CLAUSE_END = /\s*(?:[،,؛;]|\s(?:ثم|وبعدها|وبعد ذلك)\s)/;
 
+/**
+ * Hint بالعربي: نيّة مهمة صريحة في جملة واحدة («ذكّرني بـ…»، «لازم…»، «مهمة: …»)، أو null للسؤال وما لا نيّة فيه.
+ *               يُرجع ما بعد علامة النيّة (raw للموعد والمشروع) والعنوان حتى أول فاصلة (text). يستعمله الوارد (4.5.0).
+ */
+export function intentOf(sentence: string): { raw: string; text: string } | null {
+  const s = sentence.trim();
+  if (!s || /[؟?]\s*$/.test(s) || QUESTION_WORD.test(s)) return null;
+  for (const re of INTENT) {
+    const m = re.exec(s);
+    if (m && m[1]) return { raw: m[1], text: m[1].split(CLAUSE_END)[0] };
+  }
+  return null;
+}
+
 function fromQuestion(question: string): Array<{ raw: string; text: string }> {
   const out: Array<{ raw: string; text: string }> = [];
   for (const s of sentences(question)) {
@@ -235,6 +249,19 @@ function fromAnswer(answer: string): string[] {
   return out;
 }
 
+/**
+ * Hint بالعربي: المشروع المذكور في النص باسمه (مرة واحدة بلا لبس)، ويقبل الحروف المتصلة قبله:
+ *               «لمتجر الورد»، و«بمتجر الورد»، و«ولمتجر الورد» (4.5.0).
+ */
+export function projectMentioned(text: string, projects: Array<{ id: string; name: string }>): string | null {
+  const n = ` ${normalizeAr(text)} `;
+  // normalizeAr يُبقي الحروف والأرقام والمسافات وحدها، فلا رموز تحتاج تهريباً في الاسم
+  const hits = projects
+    .map((p) => ({ id: p.id, key: normalizeAr(p.name) }))
+    .filter((p) => p.key.length >= 3 && new RegExp(`\\s(?:و|ف)?(?:ب|ل|ك)?${p.key}(?=\\s)`).test(n));
+  return hits.length === 1 ? hits[0].id : null;
+}
+
 const URGENT = /(?:^|\s)(?:عاجل|ضروري|فورا|حالا|مهم\s+جدا|اليوم\s+ضروري)(?:\s|$)/;
 
 /**
@@ -242,12 +269,7 @@ const URGENT = /(?:^|\s)(?:عاجل|ضروري|فورا|حالا|مهم\s+جدا
  */
 export function suggestTasks(input: SuggestInput): TaskSuggestion[] {
   const seen = new Set(input.openTitles.map(normalizeAr).filter(Boolean));
-  const projects = input.projects.map((p) => ({ id: p.id, key: normalizeAr(p.name) })).filter((p) => p.key.length >= 3);
-  const projectIn = (text: string): string | null => {
-    const n = ` ${normalizeAr(text)} `;
-    const hits = projects.filter((p) => n.includes(` ${p.key} `));
-    return hits.length === 1 ? hits[0].id : null;
-  };
+  const projectIn = (text: string): string | null => projectMentioned(text, input.projects);
   // مشروع السؤال يصير مشروع بنود الرد إن لم تذكر غيره
   const questionProject = projectIn(input.question);
   const out: TaskSuggestion[] = [];

@@ -52,6 +52,7 @@ import { runUiArchitectureTests } from './37-ui-architecture.test.ts';
 import { runTasksTests } from './38-tasks.test.ts';
 import { runBoardAndGrowthTests } from './39-board-and-growth.test.ts';
 import { runTaskSuggestTests } from './40-task-suggest.test.ts';
+import { runInboxTests } from './41-inbox.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -262,6 +263,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '40. اختبارات الاقتراح الذكي «أضيفها كمهمة؟» (المواعيد بالعربية، ونيّة السؤال لا الأسئلة، وبنود «الخطوات التالية» لا قائمة الشرح، والمشروع والأولوية، ولا ما يطابق مهمة مفتوحة، ومن البداية للنهاية بمزوّد وهمي للقائد وحده وبلا إنشاء دون موافقة)',
       file: 'tests/40-task-suggest.test.ts',
       runner: runTaskSuggestTests,
+    },
+    {
+      name: '41. اختبارات صندوق الوارد الذكي (التصنيف المحلي، والإلقاء والتعديل والتجاهل، والاعتماد إلى مهمة أو عقدة معرفة، والتشفير والنسخ، والمزامنة بين جهازين، والمسارات للقائد وحده)',
+      file: 'tests/41-inbox.test.ts',
+      runner: runInboxTests,
     },
   ];
 
