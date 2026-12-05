@@ -20,7 +20,7 @@ export const ALERT_STATUSES = ['unread', 'read', 'done', 'dismissed'] as const;
 export type AlertStatus = (typeof ALERT_STATUSES)[number];
 export const ALERT_SEVERITIES = ['info', 'warn', 'danger'] as const;
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
-export const ALERT_VIEWS = ['project', 'sync', 'emergency', 'tasks', 'settings', 'inbox'] as const;
+export const ALERT_VIEWS = ['project', 'sync', 'emergency', 'tasks', 'settings', 'inbox', 'reports'] as const;
 export type AlertView = (typeof ALERT_VIEWS)[number];
 /** إجراءات تُنفَّذ بزر القائد وحده (مستوى «تنفيذ بموافقة») */
 export const ALERT_ACTIONS = ['create-backup', 'create-task'] as const;

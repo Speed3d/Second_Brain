@@ -133,19 +133,25 @@ function newestMtime(files: string[]): number | null {
  *               عند التأخر. يُرجع الأعمار للاختبار.
  */
 export function checkBackupAge(now: number = Date.now()): { backupDays: number | null; drillDays: number | null } {
+  const { backupDays, drillDays } = backupAges(now);
+  if (backupDays === null || backupDays > BACKUP_MAX_DAYS) emitAutomationEvent({ type: 'backup.overdue', ageDays: backupDays }, new Date(now));
+  // التمرين يُذكَّر به فقط إن وُجدت نسخة تُمرَّن عليها
+  if (backupDays !== null && (drillDays === null || drillDays > DRILL_MAX_DAYS)) emitAutomationEvent({ type: 'drill.overdue', ageDays: drillDays }, new Date(now));
+  return { backupDays, drillDays };
+}
+
+/** 4.7.0: عمر أحدث نسخة احتياطية وآخر تمرين استعادة بالأيام (بلا أحداث؛ للتقارير وللفحص) */
+export function backupAges(now: number = Date.now()): { backupDays: number | null; drillDays: number | null } {
   const config = loadSystemConfig();
   const sync = readSyncSettings();
   const backups = findBackupCandidates({ localDir: config.paths.encryptedBackupsDir, extraDir: config.security?.extraBackupDir, syncFolder: sync.folder || undefined });
   const newest = newestMtime(backups.map((b) => b.filePath));
   const day = 24 * 3600 * 1000;
   const backupDays = newest === null ? null : Math.floor((now - newest) / day);
-  if (backupDays === null || backupDays > BACKUP_MAX_DAYS) emitAutomationEvent({ type: 'backup.overdue', ageDays: backupDays }, new Date(now));
   const drillsDir = path.join(config.paths.rootDir, 'Second-Brain-System', 'data', 'restore-drills');
   const drills = fs.existsSync(drillsDir) ? fs.readdirSync(drillsDir).map((n) => path.join(drillsDir, n)) : [];
   const lastDrill = newestMtime(drills);
   const drillDays = lastDrill === null ? null : Math.floor((now - lastDrill) / day);
-  // التمرين يُذكَّر به فقط إن وُجدت نسخة تُمرَّن عليها
-  if (newest !== null && (drillDays === null || drillDays > DRILL_MAX_DAYS)) emitAutomationEvent({ type: 'drill.overdue', ageDays: drillDays }, new Date(now));
   return { backupDays, drillDays };
 }
 

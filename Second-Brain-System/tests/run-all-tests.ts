@@ -57,6 +57,7 @@ import { runInboxAttachmentTests } from './42-inbox-attachments.test.ts';
 import { runInboxAiTests } from './43-inbox-ai.test.ts';
 import { runAutomationAlertsTests } from './44-automation-alerts.test.ts';
 import { runOsNotificationTests } from './45-os-notifications.test.ts';
+import { runReportsTests } from './46-reports.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -292,6 +293,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '45. اختبارات إشعارات النظام (الأمر بلا حقن على Windows والماك و Linux، والنص العام بلا أسرار، والسياسة: المهم وحده وساعات الهدوء ومرة كل 6 ساعات، وعند الإطلاق على جهاز الحدث، والإعدادات ومسار «جرّب إشعاراً»)',
       file: 'tests/45-os-notifications.test.ts',
       runner: runOsNotificationTests,
+    },
+    {
+      name: '46. اختبارات التقارير (الفترات، والبناء من البيانات الفعلية ولكل رقم مصدره والناقص صراحة، والقالب الثابت الحتمي، والحفظ ونسخة Obsidian، والجدولة وتنبيه «جاهز»، والمزامنة بلا تعارض، والمسارات للقائد وحده)',
+      file: 'tests/46-reports.test.ts',
+      runner: runReportsTests,
     },
   ];
 

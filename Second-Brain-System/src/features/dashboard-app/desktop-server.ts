@@ -48,6 +48,8 @@ import { getTaskRoutes } from './routes/task-routes.ts';
 import { getInboxRoutes } from './routes/inbox-routes.ts';
 import { getAlertRoutes } from './routes/alert-routes.ts';
 import { startAutomation } from '../automation/alerts-service.ts';
+import { getReportRoutes } from './routes/report-routes.ts';
+import { startReportScheduler } from '../reports/report-service.ts';
 import { getStateRoutes } from './routes/state-routes.ts';
 import { getVaultSession, peekActiveVault } from './session-manager.ts';
 
@@ -99,6 +101,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getTaskRoutes(),
     ...getInboxRoutes(),
     ...getAlertRoutes(),
+    ...getReportRoutes(),
     ...getMaintenanceRoutes(),
     ...getConversationRoutes(),
     ...getVoiceRoutes(),
@@ -215,6 +218,8 @@ if (process.argv[1] && process.argv[1].endsWith('desktop-server.ts')) {
       }
       // 4.6.0: الأتمتة قبل المراقب، فأول فحص يجد معالج الأحداث جاهزاً (والأحداث تنتظر فتح الخزنة)
       startAutomation(peekActiveVault);
+      // 4.7.0: التقارير المجدولة (اختيارية، بجلسة القائد)
+      startReportScheduler(peekActiveVault);
       const watcher = startProjectWatcher(peekActiveVault);
       if (watcher.intervalMinutes) console.log(`👁️  المراقب الدوري يعمل كل ${watcher.intervalMinutes} دقيقة.`);
       // تحميل الصوت العربي عالي الجودة (XTTS) في الخلفية، فيكون جاهزاً لأول رد

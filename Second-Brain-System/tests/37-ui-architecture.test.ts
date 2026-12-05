@@ -45,6 +45,7 @@ const HOMES: Array<[string, (typeof SETTINGS_GATES)[number]]> = [
   ['id="bridgeAgentsSettings"', 'connect'],
   ['id="automationRulesCard"', 'connect'],
   ['name="notifications.enabled"', 'connect'],
+  ['id="reportsScheduleCard"', 'general'],
   ['id="familyVaultCard"', 'family'],
   ['id="pathsList"', 'advanced'],
   ['id="devPanel"', 'advanced'],

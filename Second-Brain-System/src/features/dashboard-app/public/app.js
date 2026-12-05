@@ -202,6 +202,7 @@
     if (view === 'tasks') loadTasksView();
     if (view === 'inbox') loadInboxView();
     if (view === 'alerts') loadAlertsView();
+    if (view === 'reports') loadReportsView();
     if (view === 'sync') loadSync();
     if (view === 'knowledge') loadKnowledgeView();
     if (view === 'knowledge') loadKnowledge();
@@ -497,6 +498,8 @@
   async function loadDecisions() {
     const card = $('#decisionsCard');
     if (!card || decisionsBusy) return;
+    // 4.7.0: بطاقة «📊 التقارير» للقائد بجانب «بانتظار قرارك»
+    showWhen($('#reportsCard'), isCommander());
     if (!isCommander()) {
       showWhen(card, false);
       return;
@@ -1014,6 +1017,7 @@
       if (state.view === 'inbox') loadInboxView();
       // ISS-064 (درسه): كل صفحة للقائد تُعاد هنا عند معرفة حالة الخزنة
       if (state.view === 'alerts') loadAlertsView();
+      if (state.view === 'reports') loadReportsView();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
@@ -1569,6 +1573,29 @@
     }
   }
 
+  // ===================== 4.7.0: «📊 التقارير» =====================
+  const reportsUi = { view: null, openId: null };
+
+  async function loadReportsView() {
+    const ok = isCommander();
+    showWhen($('#reportsBody'), ok);
+    showWhen($('#reportsLockedNote'), !ok);
+    if (!ok) {
+      if (reportsUi.view) reportsUi.view.clear();
+      return;
+    }
+    if (!reportsUi.view && window.SBReportsView) {
+      reportsUi.view = window.SBReportsView.create($('#reportsBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr });
+    }
+    if (!reportsUi.view) return;
+    try {
+      await reportsUi.view.load(reportsUi.openId);
+      reportsUi.openId = null;
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
+  }
+
   // ===================== 4.6.0: «🔔 التنبيهات» =====================
   const alertsUi = { view: null };
 
@@ -1630,6 +1657,10 @@
     if (!link) return;
     if (link.view === 'project' && link.id) return openProject(link.id);
     if (link.view === 'tasks' && link.id) return openTasksBoard(link.id);
+    if (link.view === 'reports') {
+      reportsUi.openId = link.id;
+      return setView('reports');
+    }
     if (link.view === 'emergency') {
       setView('emergency');
       return showPanelTab('emergency', 'backup', true);
@@ -2595,6 +2626,8 @@
     loadBridgeAgentsSettings();
     // 4.6.0: «⚡ قواعد الأتمتة» في باب الربط والوكلاء
     if (window.SBAlertsView && isCommander()) window.SBAlertsView.renderRules($('#automationRulesCard'), alertsHelpers());
+    // 4.7.0: «📊 جدولة التقارير» في باب «عام»
+    if (window.SBReportsView && isCommander()) window.SBReportsView.renderSchedule($('#reportsScheduleCard'), { el: el, api: api, toast: toast, busy: busy });
   }
 
   // ===================== 4.3.0: أبواب الإعدادات (docs/18) =====================
@@ -3686,6 +3719,13 @@
     'sync-popover': () => toggleSyncPopover(),
     'inbox-popover': () => toggleInboxPopover(),
     'alerts-popover': () => toggleAlertsPopover(),
+    'reports-open': () => setView('reports'),
+    'report-now': (b) => busy(b, async () => {
+      const r = await api('/api/reports/generate', { kind: b.dataset.kind });
+      toast(r.messageAr, 'ok');
+      reportsUi.openId = r.report.id;
+      setView('reports');
+    }),
     'notify-test': (b) => busy(b, async () => {
       const r = await api('/api/notifications/test', {});
       toast(r.messageAr, r.ok ? 'ok' : 'error', 8000);

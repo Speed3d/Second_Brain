@@ -18,6 +18,7 @@
   <script src="/assets/tasks-view.js" defer></script>
   <script src="/assets/inbox-view.js" defer></script>
   <script src="/assets/alerts-view.js" defer></script>
+  <script src="/assets/reports-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -116,6 +117,15 @@
           <div class="card-head"><h2>⏳ بانتظار قرارك</h2></div>
           <div class="decisions-list" id="decisionsList"></div>
         </div>
+        <!-- 4.7.0: التقارير (صفحة بلا زر في الشريط الجانبي، تُفتح من هنا) -->
+        <div class="card reports-card" data-commander-only data-shown-when="0" id="reportsCard" hidden>
+          <div class="row"><h2>📊 التقارير</h2><button type="button" class="btn btn-ghost btn-sm" data-action="reports-open">📂 كل التقارير</button></div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="report-now" data-kind="daily">📅 تقرير اليوم</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="report-now" data-kind="weekly">🗓️ هذا الأسبوع</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="report-now" data-kind="monthly">📆 هذا الشهر</button>
+          </div>
+        </div>
         <div class="command-grid">
           <div class="core-card">
             <div class="core-stage">
@@ -156,6 +166,13 @@
         <div class="view-head"><h1 id="h-tasks">✅ المهام والأهداف</h1></div>
         <div class="empty-state" id="tasksLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض مهامك (مشفّرة بمفتاحك).</div>
         <div data-commander-only data-shown-when="0" id="tasksBody" hidden></div>
+      </section>
+
+      <!-- 4.7.0: التقارير (صفحة بلا زر في الشريط الجانبي: تُفتح من بطاقة القيادة ومن تنبيه «جاهز») -->
+      <section class="view" data-panel="reports" aria-labelledby="h-reports" hidden>
+        <div class="view-head"><h1 id="h-reports">📊 التقارير</h1></div>
+        <div class="empty-state" id="reportsLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض التقارير (مشفّرة بمفتاحك).</div>
+        <div data-commander-only data-shown-when="0" id="reportsBody" hidden></div>
       </section>
 
       <!-- 4.6.0: التنبيهات (صفحة بلا زر في الشريط الجانبي: تُفتح من 🔔 ومن «بانتظار قرارك») -->
@@ -499,6 +516,7 @@
                   <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
                 </fieldset>
               </form>
+              <div class="card" data-commander-only id="reportsScheduleCard"></div>
             </section>
 
             <section class="settings-gate" data-gate="ai" aria-label="الذكاء" hidden>
