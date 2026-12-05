@@ -152,6 +152,7 @@ export function buildEditableSettings(): Record<string, unknown> {
     },
     connectors: { antigravity: c.connectors?.antigravity?.enabled !== false, claudeCode: c.connectors?.claudeCode?.enabled !== false },
     watcher: c.watcher,
+    notifications: c.notifications ?? { enabled: true, quietStart: 23, quietEnd: 7 },
     security: { autoLockMinutes: c.security?.autoLockMinutes ?? 10, backupRetention: c.security?.backupRetention ?? 10, extraBackupDir: c.security?.extraBackupDir ?? '' },
     readOnly: { serverPort: c.serverPort, paths: c.paths },
   };
@@ -322,6 +323,7 @@ export function getStateRoutes(): RouteDefinition[] {
         const ai = obj(body.ai);
         const connectors = obj(body.connectors);
         const watcher = obj(body.watcher);
+        const notifications = obj(body.notifications);
         const security = obj(body.security);
         const modelPattern = /^[A-Za-z0-9._:\/-]{1,100}$/;
 
@@ -385,6 +387,16 @@ export function getStateRoutes(): RouteDefinition[] {
             intervalMinutes: validateSettingInt(watcher.intervalMinutes, 'intervalMinutes', 1, 1440),
             harvestTranscripts: watcher.harvestTranscripts === true,
           },
+          // 4.6.1: إشعارات النظام لهذا الجهاز وساعات هدوئه
+          // (حقل غائب يُبقي القيمة الحالية: الواجهات والاختبارات الأقدم لا ترسل هذا القسم)
+          notifications: (() => {
+            const cur = loadSystemConfig().notifications ?? { enabled: true, quietStart: 23, quietEnd: 7 };
+            return {
+              enabled: notifications.enabled === undefined ? cur.enabled : notifications.enabled === true,
+              quietStart: notifications.quietStart === undefined ? cur.quietStart : validateSettingInt(notifications.quietStart, 'quietStart', 0, 23),
+              quietEnd: notifications.quietEnd === undefined ? cur.quietEnd : validateSettingInt(notifications.quietEnd, 'quietEnd', 0, 23),
+            };
+          })(),
           security: {
             autoLockMinutes: validateSettingInt(security.autoLockMinutes, 'autoLockMinutes', 1, 120),
             backupRetention: validateSettingInt(security.backupRetention, 'backupRetention', 1, 100),

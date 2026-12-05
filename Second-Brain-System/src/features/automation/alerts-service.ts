@@ -21,7 +21,8 @@ import { readDeviceInfo, readSyncSettings } from '../sync/sync-context.ts';
 import { deriveTaskKey, readTasks, removeTaskRecord, resolveTasksDir, writeTaskValue } from '../tasks/task-store.ts';
 import type { UnlockedVault } from '../vault/vault-manager.ts';
 import { validateAlert, type AlertRecord, type AutomationPrefs } from './alert-types.ts';
-import { emitAutomationEvent, flushAutomationEvents, setAutomationHandler, type AutomationEvent } from './event-bus.ts';
+import { emitAutomationEvent, flushAutomationEvents, setAutomationHandler, setAutomationNotifier, type AutomationEvent } from './event-bus.ts';
+import { maybeNotify, setNotifyPrefsCache } from './notify-policy.ts';
 import { DEDUPE_HOURS, draftAlert, setRuleLevel, type AlertDraft } from './rules-engine.ts';
 
 export const MAX_ALERTS = 300;
@@ -48,7 +49,9 @@ export function readPrefs(tk: Buffer, dir: string = resolveTasksDir()): Automati
 }
 
 export function saveRuleLevel(tk: Buffer, ruleId: unknown, level: unknown, dir: string = resolveTasksDir(), now: Date = new Date()): AutomationPrefs {
-  return writeTaskValue(tk, 'pref', setRuleLevel(readPrefs(tk, dir), ruleId, level, now), dir);
+  const saved = writeTaskValue(tk, 'pref', setRuleLevel(readPrefs(tk, dir), ruleId, level, now), dir);
+  setNotifyPrefsCache(saved);
+  return saved;
 }
 
 /**
@@ -153,8 +156,14 @@ export function startAutomation(getVault: () => UnlockedVault | null): { stop: (
   setAutomationHandler((event, at) => {
     const tk = automationKey(getVault());
     if (!tk) return false;
+    setNotifyPrefsCache(readPrefs(tk));
     handleEvent(tk, event, resolveTasksDir(), new Date(at));
     return true;
+  });
+  // 4.6.1: إشعار النظام عند الإطلاق نفسه، على هذا الجهاز وحده (والخزنة مقفلة أيضاً)
+  setAutomationNotifier((event, now) => {
+    const r = maybeNotify(event, now);
+    if (r === 'sent') logSystemInfo('Automation', `إشعار نظام: ${event.type}`);
   });
   const flush = setInterval(() => {
     const n = flushAutomationEvents();
@@ -171,6 +180,7 @@ export function startAutomation(getVault: () => UnlockedVault | null): { stop: (
       clearTimeout(first);
       clearInterval(periodic);
       setAutomationHandler(null);
+      setAutomationNotifier(null);
     },
   };
 }

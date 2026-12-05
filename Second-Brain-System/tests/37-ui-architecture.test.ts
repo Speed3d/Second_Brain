@@ -44,6 +44,7 @@ const HOMES: Array<[string, (typeof SETTINGS_GATES)[number]]> = [
   ['id="knowledgeDeviceKeyRow"', 'connect'],
   ['id="bridgeAgentsSettings"', 'connect'],
   ['id="automationRulesCard"', 'connect'],
+  ['name="notifications.enabled"', 'connect'],
   ['id="familyVaultCard"', 'family'],
   ['id="pathsList"', 'advanced'],
   ['id="devPanel"', 'advanced'],
@@ -95,7 +96,7 @@ export async function runUiArchitectureTests(): Promise<string[]> {
     assert.ok(first > a && first < b, `${needle} في باب «${gate}»`);
   }
   // كل حقل إعدادات (name="قسم.حقل") يظهر مرة واحدة، وكلها داخل الإعدادات
-  const fields = [...html.matchAll(/name="((?:identity|ai|connectors|watcher|security)\.[A-Za-z]+)"/g)];
+  const fields = [...html.matchAll(/name="((?:identity|ai|connectors|watcher|notifications|security)\.[A-Za-z]+)"/g)];
   const names = fields.map((m) => m[1]);
   assert.equal(new Set(names).size, names.length, 'لا حقل إعدادات مكرر');
   assert.ok(fields.every((m) => (m.index ?? 0) > settingsStart && (m.index ?? 0) < settingsEnd), 'كل حقول الإعدادات داخل قسم الإعدادات');
@@ -189,8 +190,8 @@ export async function runUiArchitectureTests(): Promise<string[]> {
     const cookie = String((await postJson(port, '/api/vault/unlock', { key: masterPassword })).headers['set-cookie'] ?? '').split(';')[0];
     assert.equal((await postJson(port, '/api/settings/auth', { password: masterPassword }, cookie)).status, 200);
     const current = JSON.parse((await rawRequest(port, { path: '/api/settings', headers: { Cookie: cookie } })).body) as Record<string, Record<string, unknown>>;
-    // ما يرسله collectSettings: كل حقول الأبواب مجتمعة (identity و ai و connectors و watcher و security)
-    const payload: Record<string, Record<string, unknown>> = { identity: {}, ai: {}, connectors: {}, watcher: {}, security: {} };
+    // ما يرسله collectSettings: كل حقول الأبواب مجتمعة (identity و ai و connectors و watcher و notifications و security)
+    const payload: Record<string, Record<string, unknown>> = { identity: {}, ai: {}, connectors: {}, watcher: {}, notifications: {}, security: {} };
     for (const n of names) {
       const [sec, key] = n.split('.');
       payload[sec][key] = (current[sec] ?? {})[key];
@@ -198,11 +199,15 @@ export async function runUiArchitectureTests(): Promise<string[]> {
     payload.security.autoLockMinutes = 17;
     payload.identity.commanderName = 'القائد التجريبي';
     payload.ai.providerOrder = (current.ai ?? {}).providerOrder ?? null;
+    // 4.6.1: ساعات الهدوء تُرسل من الواجهة نصاً (قيمة select)، والخادم يقبلها عدداً صحيحاً
+    payload.notifications.quietStart = '22';
     const saved = await postJson(port, '/api/settings', payload, cookie);
     assert.equal(saved.status, 200, saved.body);
     const after = JSON.parse((await rawRequest(port, { path: '/api/settings', headers: { Cookie: cookie } })).body) as { security: { autoLockMinutes: number }; identity: { commanderName: string } };
     assert.equal(after.security.autoLockMinutes, 17, 'حقل باب «الأمان» يُحفظ');
     assert.equal(after.identity.commanderName, 'القائد التجريبي', 'وحقل باب «عام» معه في الحفظ نفسه');
+    assert.equal((after as unknown as { notifications: { quietStart: number } }).notifications.quietStart, 22, 'وساعات الهدوء من باب «الربط والوكلاء»');
+    payload.notifications.quietStart = (current.notifications ?? {}).quietStart;
     // إعادة الأصل
     payload.security.autoLockMinutes = (current.security ?? {}).autoLockMinutes;
     payload.identity.commanderName = (current.identity ?? {}).commanderName;

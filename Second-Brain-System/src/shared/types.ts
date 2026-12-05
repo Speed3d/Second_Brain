@@ -62,6 +62,12 @@ export interface SystemBrandingConfig {
     intervalMinutes: number;
     harvestTranscripts: boolean;
   };
+  /** 4.6.1: إشعارات النظام لهذا الجهاز (لا تُزامَن): التشغيل، وساعات الهدوء (من، إلى) بالساعة 0–23 */
+  notifications?: {
+    enabled: boolean;
+    quietStart: number;
+    quietEnd: number;
+  };
   watchedProjects: WatchedProjectConfig[];
   /** وضع التطوير: يُظهر زر التصفير؛ يُطفأ مرة واحدة عند الاعتماد النهائي (افتراضياً مفعّل) */
   developerMode?: boolean;

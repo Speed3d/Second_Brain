@@ -773,6 +773,17 @@
         </div>
               <div class="card" data-commander-only data-shown-when="0" id="bridgeAgentsSettings" hidden></div>
               <div class="card" data-commander-only id="automationRulesCard"></div>
+              <!-- 4.6.1: إشعارات النظام لهذا الجهاز (للمهم وحده، ومرة لكل نوع كل 6 ساعات) -->
+              <form data-form="settings" class="settings-form">
+                <fieldset class="card form-grid">
+            <legend>🔔 إشعارات النظام (هذا الجهاز)</legend>
+            <label class="check span-2"><input type="checkbox" name="notifications.enabled" /> إشعارات Windows أو الماك للتنبيهات المهمة (ملف حساس، وفشل المزامنة، وتأخر النسخة الاحتياطية)</label>
+            <label>ساعات الهدوء من<select name="notifications.quietStart"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select></label>
+            <label>إلى<select name="notifications.quietEnd"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select></label>
+            <p class="small muted span-2">على الجهاز الذي وقع فيه الحدث وحده، ومرة لكل نوع كل 6 ساعات، ونصّها عام بلا أسماء ملفات ولا مشاريع. «من» و«إلى» متساويتان = بلا هدوء.</p>
+                  <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button><button type="button" class="btn btn-ghost" data-action="notify-test">🔔 جرّب إشعاراً</button></div>
+                </fieldset>
+              </form>
         <details class="card">
           <summary>🧩 ربط الذاكرة المشتركة مع Claude Code و Antigravity (MCP)</summary>
           <p class="small">خادم الذاكرة المشتركة مسجّل في Claude Code وفي Antigravity على هذا الجهاز، فيقرأ الوكيلان ملفك الشخصي وسياق المشروع ويسجّلان القرارات. على جهاز جديد تُسجَّل الأداة تلقائياً بالمثبّت (المرحلة «ب»)، والتفاصيل في <span class="mono">docs/08-AI-CONNECTION-GUIDE.md</span>.</p>

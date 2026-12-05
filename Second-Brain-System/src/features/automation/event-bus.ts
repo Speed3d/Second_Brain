@@ -37,6 +37,12 @@ export const EVENT_TYPES: readonly AutomationEventType[] = [
 const MAX_PENDING = 200;
 const pending: Array<{ event: AutomationEvent; at: string }> = [];
 let handler: ((event: AutomationEvent, at: string) => boolean) | null = null;
+/** 4.6.1: مُشعِر النظام: يُستدعى عند الإطلاق نفسه (على جهاز الحدث، والخزنة مقفلة أيضاً) */
+let notifier: ((event: AutomationEvent, now: Date) => void) | null = null;
+
+export function setAutomationNotifier(fn: ((event: AutomationEvent, now: Date) => void) | null): void {
+  notifier = fn;
+}
 
 /**
  * Hint بالعربي: تسجيل معالج الأحداث (خدمة الأتمتة). المعالج يُرجع false إن لم يستطع المعالجة الآن (الخزنة مقفلة)،
@@ -49,6 +55,11 @@ export function setAutomationHandler(fn: ((event: AutomationEvent, at: string) =
 /** إطلاق حدث. لا يرمي أبداً */
 export function emitAutomationEvent(event: AutomationEvent, now: Date = new Date()): void {
   const at = now.toISOString();
+  try {
+    notifier?.(event, now);
+  } catch {
+    // الإشعار لا يعطّل الحدث
+  }
   try {
     if (handler && handler(event, at)) return;
   } catch {
@@ -84,4 +95,5 @@ export function pendingAutomationEvents(): number {
 export function resetAutomationEventsForTests(): void {
   pending.length = 0;
   handler = null;
+  notifier = null;
 }

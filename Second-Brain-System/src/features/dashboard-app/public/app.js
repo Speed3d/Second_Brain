@@ -2566,6 +2566,7 @@
       ai: s.ai,
       connectors: s.connectors,
       watcher: s.watcher,
+      notifications: s.notifications,
       security: s.security,
     };
     // 4.3.0: لكل باب نموذجه، فتُعبَّأ الحقول من كل نماذج الإعدادات
@@ -2682,7 +2683,7 @@
   }
 
   function collectSettings(form) {
-    const out = { identity: {}, ai: {}, connectors: {}, watcher: {}, security: {} };
+    const out = { identity: {}, ai: {}, connectors: {}, watcher: {}, notifications: {}, security: {} };
     settingsFields().forEach((field) => {
       const parts = field.name.split('.');
       if (parts.length !== 2 || !out[parts[0]]) return;
@@ -3685,6 +3686,10 @@
     'sync-popover': () => toggleSyncPopover(),
     'inbox-popover': () => toggleInboxPopover(),
     'alerts-popover': () => toggleAlertsPopover(),
+    'notify-test': (b) => busy(b, async () => {
+      const r = await api('/api/notifications/test', {});
+      toast(r.messageAr, r.ok ? 'ok' : 'error', 8000);
+    }),
     'alerts-read-all': (b) => busy(b, async () => (await api('/api/alerts/read', { id: 'all' }), await refreshAlerts())),
     'alerts-open': () => (toggleAlertsPopover(false), setView('alerts')),
     'inbox-quick-save': (b) => quickSaveInbox(b),

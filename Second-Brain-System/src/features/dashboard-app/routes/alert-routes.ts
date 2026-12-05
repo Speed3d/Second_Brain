@@ -8,6 +8,7 @@
  *               - POST /api/alerts/read       { id | 'all' }، و /api/alerts/dismiss { id }.
  *               - POST /api/alerts/act        { id } إجراء «تنفيذ بموافقة» بضغطة القائد: نسخة احتياطية أو مهمة.
  *               - GET  /api/automation/rules  القواعد السبع بمستوياتها، و POST { ruleId, level }.
+ *               - 4.6.1: POST /api/notifications/test  إشعار تجريبي ثابت الآن (بلا ساعات هدوء ولا حدّ تكرار).
  * ============================================================================
  */
 
@@ -19,6 +20,7 @@ import { readTasks } from '../../tasks/task-store.ts';
 import { saveTask } from '../../tasks/task-service.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import { syncTick } from '../../sync/sync-service.ts';
+import { sendOsNotification } from '../../automation/os-notify.ts';
 
 function tkOf(session: RouteContext['session']): Buffer {
   const tk = automationKey(session?.vault);
@@ -135,6 +137,15 @@ export function getAlertRoutes(): RouteDefinition[] {
         syncTick(session!.vault); // الضبط يصل إلى الجهاز الآخر
         const rule = RULES.find((r) => r.id === body.ruleId)!;
         sendJson(res, 200, { ok: true, level: prefs.rules[rule.id], messageAr: `⚙️ «${rule.titleAr}»: ${RULE_LEVEL_LABELS_AR[prefs.rules[rule.id]]}.` });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/notifications/test',
+      ...commander,
+      handler: async ({ res }) => {
+        const r = await sendOsNotification('Second Brain: إشعار تجريبي', 'هكذا تصلك التنبيهات المهمة على هذا الجهاز.');
+        sendJson(res, 200, { ok: r.ok, platform: process.platform, messageAr: r.ok ? '🔔 أُرسل إشعار تجريبي: انظر زاوية الشاشة.' : `❌ ${r.errorAr ?? 'تعذر الإشعار.'}` });
       },
     },
   ];

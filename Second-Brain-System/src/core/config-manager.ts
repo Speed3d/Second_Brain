@@ -44,7 +44,7 @@ const IDENTITY_KEYS: Array<keyof BrandingIdentity> = [
   'version',
 ];
 /** مفاتيح الإعدادات التي تُنقل إلى settings.json */
-const SETTINGS_KEYS = ['serverPort', 'paths', 'aiConfig', 'connectors', 'watcher', 'security', 'developerMode', 'watchedProjects', 'sync'] as const;
+const SETTINGS_KEYS = ['serverPort', 'paths', 'aiConfig', 'connectors', 'watcher', 'notifications', 'security', 'developerMode', 'watchedProjects', 'sync'] as const;
 const VALID_PROVIDERS: AIProviderId[] = ['claude-cli', 'claude', 'gemini', 'ollama', 'local'];
 
 /**
@@ -130,6 +130,7 @@ export function buildDefaultConfig(): SystemBrandingConfig {
     },
     connectors: { antigravity: { enabled: true }, claudeCode: { enabled: true } },
     watcher: { enabled: true, intervalMinutes: 15, harvestTranscripts: true },
+    notifications: { enabled: true, quietStart: 23, quietEnd: 7 },
     security: { autoLockMinutes: 10, backupRetention: 10 },
     developerMode: true,
     watchedProjects: [],
@@ -213,6 +214,8 @@ export function normalizeSystemConfig(raw: Record<string, unknown>): { config: S
 
   const connectors = obj(raw.connectors);
   const watcher = obj(raw.watcher);
+  const notifications = obj(raw.notifications);
+  const hour = (v: unknown, d: number) => (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 23 && v !== '' && v !== null && v !== undefined ? Number(v) : d);
   const security = obj(raw.security);
   const interval = Number(watcher.intervalMinutes);
 
@@ -285,6 +288,11 @@ export function normalizeSystemConfig(raw: Record<string, unknown>): { config: S
       enabled: bool(watcher.enabled, true),
       intervalMinutes: Number.isFinite(interval) && interval >= 1 ? interval : 15,
       harvestTranscripts: bool(watcher.harvestTranscripts, true),
+    },
+    notifications: {
+      enabled: bool(notifications.enabled, true),
+      quietStart: hour(notifications.quietStart, 23),
+      quietEnd: hour(notifications.quietEnd, 7),
     },
     security: {
       autoLockMinutes: Number(security.autoLockMinutes) >= 1 ? Number(security.autoLockMinutes) : 10,
