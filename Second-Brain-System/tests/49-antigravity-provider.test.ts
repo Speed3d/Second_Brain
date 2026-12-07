@@ -25,6 +25,7 @@ import {
   createAntigravityCliProvider,
   describeAntigravityErrorAr,
   locateAntigravityCli,
+  prepareAntigravityHome,
 } from '../src/features/assistant/providers/antigravity-cli-provider.ts';
 import { buildProviderById, resolveProviderOrder } from '../src/features/assistant/providers/provider-registry.ts';
 import { startSecondBrainDesktopServer } from '../src/features/dashboard-app/desktop-server.ts';
@@ -32,6 +33,7 @@ import { resetSessionStateForTests } from '../src/features/dashboard-app/session
 import { getExtractionProviderChoice, PROVIDER_CHOICES, setExtractionProviderChoice } from '../src/features/knowledge/extraction-service.ts';
 import { getInboxAiProvider, setInboxAiProvider } from '../src/features/inbox/inbox-ai.ts';
 import { getReportsAiProvider, setReportsAiProvider } from '../src/features/reports/report-writer.ts';
+import { removePathSync } from '../src/shared/file-helpers.ts';
 import { postJson, rawRequest } from './06-security.test.ts';
 import { ensureTestVault, writeFixtureFile } from './test-environment.ts';
 
@@ -47,6 +49,8 @@ process.stdin.on('end', () => {
   if (log) fs.appendFileSync(log, JSON.stringify({
     args, cwd: process.cwd(), stdin, home: process.env.HOME, userprofile: process.env.USERPROFILE,
     hasGeminiKey: 'GEMINI_API_KEY' in process.env, hasGoogleKey: 'GOOGLE_API_KEY' in process.env,
+    homeEntries: fs.readdirSync(process.env.HOME),
+    keychainsIsLink: (() => { try { return fs.lstatSync(process.env.HOME + '/Library/Keychains').isSymbolicLink(); } catch { return false; } })(),
   }) + '\\n');
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
   const step = (o) => out({ event: 'step_update', step_update: { conversation_id: 'c1', ...o } });
@@ -149,12 +153,52 @@ export async function runAntigravityProviderTests(): Promise<string[]> {
     const call = JSON.parse(fs.readFileSync(logFile, 'utf8').trim().split('\n').pop()!);
     assert.equal(call.hasGeminiKey, false, 'مفتاح Gemini لا يصل (الفوترة بالاشتراك)');
     assert.equal(call.home, call.userprofile);
-    assert.ok(path.basename(call.home) === 'home' && path.basename(call.cwd) === 'work' && path.dirname(call.home) === path.dirname(call.cwd), 'منزل ومكان عمل مؤقتان');
+    // على الماك temp (/var/...) وصلة إلى /private/var/...، و process.cwd() يعيد المسار المحلول؛ فيُقارن الاسم والأب بلا الوصلة
+    const realParent = (p: string): string => path.join(fs.realpathSync.native(path.dirname(path.dirname(p))), path.basename(path.dirname(p)));
+    assert.ok(path.basename(call.home) === 'home' && path.basename(call.cwd) === 'work' && realParent(call.home) === realParent(call.cwd), 'منزل ومكان عمل مؤقتان');
     assert.ok(path.basename(path.dirname(call.home)).startsWith('second-brain-agy-'));
     assert.match(JSON.parse(call.stdin).message.content, /سؤال الاختبار/);
     assert.equal(fs.existsSync(path.dirname(call.home)), false, 'المجلد المؤقت حُذف');
     assert.equal(agyTempDirs().length, before);
+    // على الماك وحده: المنزل المؤقت فيه وصلة Keychains فقط (ISS-067)، وعلى غيره فارغ
+    if (process.platform === 'darwin' && fs.existsSync(path.join(os.homedir(), 'Library', 'Keychains'))) {
+      assert.equal(call.keychainsIsLink, true, 'وصلة Keychains في المنزل المؤقت على الماك');
+    } else {
+      assert.equal(call.keychainsIsLink, false);
+    }
+    assert.ok(call.homeEntries.every((n: string) => n === 'Library' || n === '.gemini'), `المنزل المؤقت لا يحوي شيئاً من المنزل الحقيقي: ${call.homeEntries}`);
     passedChecks.push('اختبار البثّ عبر المحاكي (القطع بالترتيب، والسؤال عبر stdin، والمنزل ومكان العمل المؤقتان، ومفتاح Gemini لا يصل، والمجلد المؤقت يُحذف) بنجاح.');
+
+    // 3ب. منزل الماك المؤقت (4.9.2، ISS-067): وصلة Keychains وحدها، وحذفها لا يمسّ الأصل. «منزل حقيقي» وهمي معزول
+    const fakeReal = path.join(fakeDir, 'real-home');
+    const fakeKeychains = path.join(fakeReal, 'Library', 'Keychains');
+    fs.mkdirSync(fakeKeychains, { recursive: true });
+    fs.writeFileSync(path.join(fakeKeychains, 'login.keychain-db'), 'sentinel');
+    fs.mkdirSync(path.join(fakeReal, '.gemini', 'config'), { recursive: true });
+    fs.writeFileSync(path.join(fakeReal, '.gemini', 'config', 'mcp_config.json'), '{"mcpServers":{"second-brain":{}}}');
+    for (const platform of ['win32', 'linux'] as const) {
+      const h = path.join(fakeDir, `home-${platform}`);
+      fs.mkdirSync(h);
+      assert.equal(prepareAntigravityHome(h, platform, fakeReal), null, `${platform}: لا يتغيّر شيء`);
+      assert.deepEqual(fs.readdirSync(h), [], `${platform}: المنزل المؤقت يبقى فارغاً`);
+    }
+    const noKc = path.join(fakeDir, 'home-darwin-nokc');
+    fs.mkdirSync(noKc);
+    assert.equal(prepareAntigravityHome(noKc, 'darwin', path.join(fakeDir, 'no-such-home')), null, 'بلا Keychains حقيقي لا وصلة');
+    const macRoot = path.join(fakeDir, 'mac-root');
+    const macHome = path.join(macRoot, 'home');
+    fs.mkdirSync(macHome, { recursive: true });
+    const link = prepareAntigravityHome(macHome, 'darwin', fakeReal);
+    assert.equal(link, path.join(macHome, 'Library', 'Keychains'));
+    assert.ok(fs.lstatSync(link!).isSymbolicLink());
+    assert.equal(fs.readlinkSync(link!), fakeKeychains);
+    assert.equal(fs.readFileSync(path.join(link!, 'login.keychain-db'), 'utf8'), 'sentinel', 'الوصلة تصل إلى سلسلة المفاتيح');
+    assert.deepEqual(fs.readdirSync(macHome), ['Library'], 'لا ~/.gemini ولا إعداد MCP في المنزل المؤقت');
+    assert.deepEqual(fs.readdirSync(path.join(macHome, 'Library')), ['Keychains'], 'Keychains وحدها من Library');
+    removePathSync(macRoot, { recursive: true, force: true });
+    assert.equal(fs.existsSync(macRoot), false, 'المجلد المؤقت حُذف');
+    assert.equal(fs.readFileSync(path.join(fakeKeychains, 'login.keychain-db'), 'utf8'), 'sentinel', 'حذف المؤقت لا يتبع الوصلة: سلسلة المفاتيح الأصلية سليمة');
+    passedChecks.push('اختبار منزل الماك المؤقت (وصلة Keychains وحدها على darwin، ولا شيء على Windows و Linux، ولا وصلة بلا Keychains، ولا ~/.gemini، والحذف يزيل الوصلة ولا يمسّ الأصل) بنجاح.');
 
     // 4. الحمايات: خطوة أداة، وأفعال ممنوعة، و MCP
     setMode('tool');

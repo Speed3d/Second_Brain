@@ -7,7 +7,8 @@
  *               والتحليل الشامل، والاستخراج إلى المعرفة، وتصنيف الوارد)، ولا يدخل ترتيب المساعد الافتراضي.
  *               العزل (قيس على Antigravity CLI 1.5.25، docs/13 ISS-065):
  *               1. مجلد منزل مؤقت فارغ (HOME و USERPROFILE): لا يحمّل خوادم MCP (ومنها second-brain نفسه)
- *                  ولا مهارات ولا إضافات ولا سجل محادثات، والدخول يبقى لأنه في مخزن النظام الآمن.
+ *                  ولا مهارات ولا إضافات ولا سجل محادثات، والدخول يبقى لأنه في مخزن النظام الآمن
+ *                  (وعلى الماك بوصلة Keychains وحدها في المنزل المؤقت، 4.9.2، ISS-067).
  *               2. إعداد جلسة (--settings) يمنع أفعال الأدوات كلها: الأوامر والملفات والروابط و MCP، وصارم.
  *               3. agy لا يملك خياراً يعطّل أدواته المدمجة (البحث في الويب لا يمرّ على الصلاحيات)، لذلك
  *                  نقرأ البثّ ونوقف البرنامج عند أول خطوة أداة ونرفض الرد كله.
@@ -83,6 +84,29 @@ export function buildAntigravityCliEnv(homeDir: string, env: NodeJS.ProcessEnv =
   clean.HOME = homeDir;
   clean.USERPROFILE = homeDir;
   return clean;
+}
+
+/**
+ * Hint بالعربي: تجهيز المنزل المؤقت (4.9.2، docs/13 ISS-067). على الماك يحفظ agy دخوله في سلسلة المفاتيح
+ *               (Keychain، عبر مكتبة keyring)، ويُبنى مسارها من HOME (~/Library/Keychains)، فيضيع الدخول مع المنزل
+ *               المؤقت. الحل: وصلة رمزية واحدة home/Library/Keychains ← ~/Library/Keychains الحقيقي. لا تكشف إلا
+ *               سلسلة المفاتيح (لا ~/.gemini ولا إعدادات MCP). وحذف المجلد المؤقت (removePathSync بـ lstat) يحذف
+ *               الوصلة نفسها لا ما تشير إليه. على Windows و Linux لا شيء يتغيّر (Windows: مدير بيانات الاعتماد).
+ *               تعيد مسار الوصلة إن أُنشئت.
+ */
+export function prepareAntigravityHome(
+  homeDir: string,
+  platform: NodeJS.Platform = process.platform,
+  realHome: string = os.homedir()
+): string | null {
+  if (platform !== 'darwin') return null;
+  const realKeychains = path.join(realHome, 'Library', 'Keychains');
+  if (!fs.existsSync(realKeychains)) return null;
+  const libraryDir = path.join(homeDir, 'Library');
+  fs.mkdirSync(libraryDir, { recursive: true });
+  const link = path.join(libraryDir, 'Keychains');
+  fs.symlinkSync(realKeychains, link, 'dir');
+  return link;
 }
 
 /**
@@ -189,6 +213,7 @@ async function runAntigravityCli(
   const signal = withTimeout(request.signal, options.timeoutMs);
 
   try {
+    prepareAntigravityHome(homeDir);
     return await new Promise<ProviderChatResult>((resolve, reject) => {
       const child = spawn(launch.command, [...launch.prefixArgs, ...buildAntigravityCliArgs(options.model, options.timeoutMs)], {
         cwd: workDir,
