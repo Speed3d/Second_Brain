@@ -2,7 +2,7 @@
 
 > **ما هذا الملف؟** الشرح الكامل للبرنامج في مكان واحد: هدفه، وفكرته، وكل ميزة فيه، وطريقة عمل كل جزء، وأين تُحفظ كل معلومة، وكيف يُشغَّل ويُحمى ويُختبر.
 > **لمن؟** للقائد، ولأي فرد من العائلة، ولأي مبرمج أو ذكاء اصطناعي يعمل على المشروع لاحقاً.
-> **الإصدار الموصوف:** 4.9.2 (2026-12-07). **للجلسات الجديدة:** ابدأ من [`17-NEW-SESSION-HANDOFF.md`](17-NEW-SESSION-HANDOFF.md). عند أي تغيير جوهري يُحدَّث هذا الملف مع [`CHANGELOG.md`](../CHANGELOG.md) (القانون التاسع).
+> **الإصدار الموصوف:** 4.9.3 (2026-12-07). **للجلسات الجديدة:** ابدأ من [`17-NEW-SESSION-HANDOFF.md`](17-NEW-SESSION-HANDOFF.md). عند أي تغيير جوهري يُحدَّث هذا الملف مع [`CHANGELOG.md`](../CHANGELOG.md) (القانون التاسع).
 
 ---
 
@@ -285,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File Second-Brain-System\install\windows\uni
 
 - **أدوات الجسر الأربع تظهر فقط** إن شُغّل الخادم بمعرّف وكيل (`--agent=<id>`)، انظر القسم 6.3.2. وبلاه تبقى الأدوات الثماني.
 
-- **مسجّل في:** Claude Code (`~/.claude.json`) و Antigravity (`~/.gemini/config/mcp_config.json` (منذ Antigravity 2.0؛ والمسار الدقيق يُنسخ من زر «Copy Config File Path» في Customizations ← Installed ← MCP Servers)) على Windows. منذ 4.2.1 (ISS-056) صار تسجيل Antigravity في ملفه الصحيح، وقبلها لم يتصل بالخادم قط. على الماك يُسجَّل يدوياً حسب `docs/08`.
+- **مسجّل في:** Claude Code (`~/.claude.json`) و Antigravity (`~/.gemini/config/mcp_config.json` (منذ Antigravity 2.0؛ والمسار الدقيق يُنسخ من زر «Copy Config File Path» في Customizations ← Installed ← MCP Servers)) على Windows والماك (على الماك منذ 4.9.3: `--agent=antigravity-mac` لـ Antigravity و `--agent=claude-mac` لـ Claude Code). منذ 4.2.1 (ISS-056) صار تسجيل Antigravity في ملفه الصحيح، وقبلها لم يتصل بالخادم قط. على الماك يُسجَّل يدوياً حسب `docs/08`.
 - **أرشفة المحادثات** (`transcript-harvester.ts` والموصلات):
   - يقرأ سجلات Claude Code (`~/.claude/projects`) و Antigravity (`~/.gemini/antigravity/brain`).
   - يحذف الأسرار، ويحفظها في Obsidian داخل مجلد المشروع المعني (`AI-Conversations`) أو في `03-AI-Shared-Memory/*-Sessions`.
@@ -823,6 +823,7 @@ node tests/run-all-tests.ts
 | 2.0.1 | 2026-11-17 | تسليم الماك لترحيل 2.0 (`docs/14`) |
 | 2.0.2 | 2026-11-17 | إصلاح التعارضات المتكررة: الأسماء العربية بصيغتين (ISS-025)، والوثائق المولّدة (ISS-026) |
 | 2.0.7 | 2026-11-17 | **المرحلة 1 مكتملة:** تمرين الاستعادة 3.5.4 ✅ على الماك بعد إعادة تشغيل الخادم (ISS-032) |
+| 4.9.3 | 2026-12-07 | 🍎 ربط الماك بـ MCP والجسر: `second-brain` في Antigravity (`antigravity-mac`) و Claude Code (`claude-mac`)، واعتماد اسمي البرنامجين. توثيق فقط |
 | 4.9.2 | 2026-12-07 | 🍎 Antigravity يسجّل الدخول على الماك: وصلة سلسلة المفاتيح وحدها في المنزل المؤقت (على الماك فقط)، ومنع MCP والأفعال كما هو. ISS-067. `tests/49` |
 | 4.9.1 | 2026-12-07 | 🍎 تسليم جلسة الماك (`docs/20`): مزوّد Antigravity يفشل دخوله على الماك مع المنزل المؤقت، والقياس والإصلاح هناك. توثيق فقط |
 | 4.9.0 | 2026-12-07 | 🔵 Antigravity عبر اشتراكك مزوّداً في قوائم الذكاء الثلاث (التقارير والتحليل الشامل، والاستخراج، والوارد) بطلب القائد: Antigravity CLI معزول بمنزل مؤقت ومنع كل الأفعال، والإيقاف عند أول خطوة أداة، والنص من stdin. ISS-065 و ISS-066. `tests/49` |
