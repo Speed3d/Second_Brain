@@ -200,6 +200,7 @@ node tests/run-all-tests.ts
 | [`docs/14-MAC-SYNC-2.0-HANDOFF.md`](./docs/14-MAC-SYNC-2.0-HANDOFF.md) | تسليم الماك: ترحيل المزامنة إلى 2.0 وتشخيص التعارضات وقائمة التحقق |
 | [`docs/15-PASSKEYS-MEASUREMENT-HANDOFF.md`](./docs/15-PASSKEYS-MEASUREMENT-HANDOFF.md) | تسليم قياس Passkeys و PRF على الجهازين (مكتمل) |
 | [`docs/16-PHASE-2-VERIFICATION-CHECKLIST.md`](./docs/16-PHASE-2-VERIFICATION-CHECKLIST.md) | قائمة التحقق للمرحلة 2 على الجهازين (مكتملة) |
+| [`docs/20-MAC-ANTIGRAVITY-HANDOFF.md`](./docs/20-MAC-ANTIGRAVITY-HANDOFF.md) | تسليم الماك: مزوّد Antigravity لا يسجّل الدخول هناك، والقياس والحلول المرشّحة (4.9.1) |
 | [`docs/11-IDEAS-DISCUSSION-DECISIONS.md`](./docs/11-IDEAS-DISCUSSION-DECISIONS.md) | قرارات نقاش الأفكار الجديدة (المزامنة متعددة الكتابة، والأمان، والمعرفة، والأتمتة، والأجهزة، و«سندس»، و Android)، وأساس خطة التنفيذ القادمة |
 | [`CHANGELOG.md`](./CHANGELOG.md) | سجل الإصدارات: ما الجديد في كل إصدار |
 
