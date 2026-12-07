@@ -13,7 +13,7 @@
 import { readRawSettings, updateSystemSettings } from '../../core/config-manager.ts';
 import { redactSecrets } from '../../shared/secret-redaction.ts';
 import { UNTRUSTED_RULE_AR, wrapUntrusted } from '../assistant/untrusted-content.ts';
-import type { ExtractionChat, ExtractionProviderChoice } from '../knowledge/extraction-service.ts';
+import { PROVIDER_CHOICES, type ExtractionChat, type ExtractionProviderChoice } from '../knowledge/extraction-service.ts';
 import { readTasks, resolveTasksDir, writeTaskValue } from '../tasks/task-store.ts';
 import { isDay, localDay, weekdayOf } from '../tasks/task-types.ts';
 import { INBOX_ID, INBOX_TYPES, validateInbox, type InboxItem, type InboxSuggestion, type InboxType } from './inbox-types.ts';
@@ -22,7 +22,7 @@ export class InboxAiError extends Error {}
 /** رد المزوّد نفسه غير صالح (خطأ من المصدر، لا من الطلب) */
 export class InboxAiReplyError extends InboxAiError {}
 
-const CHOICES: ExtractionProviderChoice[] = ['auto', 'claude-cli', 'claude', 'gemini', 'ollama'];
+const CHOICES = PROVIDER_CHOICES;
 const WEEKDAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const MAX_TEXT = 4000;
 

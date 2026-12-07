@@ -530,6 +530,7 @@
             <label>الوضع<select name="ai.defaultMode"><option value="hybrid">هجين (اشتراك Claude ثم Ollama)</option><option value="cloud">اشتراك Claude فقط</option><option value="local">محلي فقط (بدون إنترنت)</option></select></label>
             <label>نموذج Claude عبر الاشتراك<input name="ai.claudeCliModel" dir="ltr" maxlength="80" required placeholder="sonnet" /></label>
             <label class="span-2">مسار Claude Code (اختياري — فارغ يعني البحث التلقائي)<input name="ai.claudeCliPath" dir="ltr" maxlength="500" placeholder="C:\Users\...\.local\bin\claude.exe" /></label>
+            <label>نموذج Antigravity عبر الاشتراك (اختياري، فارغ = الافتراضي)<input name="ai.antigravityCliModel" dir="ltr" maxlength="80" placeholder="gemini-4-neon-medium" /></label>
             <label>نموذج Ollama<input name="ai.ollamaModel" dir="ltr" maxlength="100" required /></label>
             <label class="span-2">عنوان Ollama (على هذا الجهاز فقط)<input name="ai.ollamaEndpoint" dir="ltr" maxlength="200" required /></label>
             <label>لغة الصوت<input name="ai.voiceLang" dir="ltr" maxlength="10" required /></label>
@@ -549,9 +550,17 @@
           <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="claude-cli">🧪 اختبار الاتصال</button></div>
           <div class="report" data-result hidden></div>
         </article>
-        <article class="card">
-          <div class="card-head"><h2>🔵 Gemini عبر Antigravity</h2><span class="badge">عبر الذاكرة المشتركة</span></div>
-          <p class="small">أوقفت Google استخدام Gemini CLI لحسابات الأفراد ووجّهتها إلى Antigravity، و Antigravity لا يعمل من برنامج آخر دون واجهته. لذلك يبقى Gemini مربوطاً بـ Second Brain عبر <strong>الذاكرة المشتركة (MCP)</strong>: يقرأ ملفك وسياق مشاريعك ويسجّل القرارات أثناء عملك في Antigravity، باشتراكك وبلا تكلفة إضافية.</p>
+        <article class="card connect-card" data-provider="antigravity-cli">
+          <div class="card-head"><h2>🔵 Antigravity عبر اشتراكك (Google)</h2><span class="badge" data-status></span></div>
+          <p class="small">يستخدم برنامج <strong>Antigravity CLI</strong> (الأمر <span class="mono">agy</span>) بحساب Google نفسه الذي في تطبيق Antigravity، فيعمل باشتراكك <strong>بلا مفتاح API</strong>. يُختار من قوائم المزوّد: «✨ صغه بالذكاء» و«🧠 تحليل شامل» في التقارير، والاستخراج إلى المعرفة، و«✨ صنّف بالذكاء» في الوارد. ولا يدخل ترتيب المساعد.</p>
+          <ol class="steps">
+            <li>ثبّته مرة واحدة (نحو 270 ميغابايت). على Windows من PowerShell:<span class="mono cmd" dir="ltr">irm https://antigravity.google/cli/install.ps1 | iex</span>على الماك:<span class="mono cmd" dir="ltr">curl -fsSL https://antigravity.google/cli/install.sh | bash</span></li>
+            <li>افتح طرفية جديدة وشغّل <span class="mono">agy</span> مرة واحدة وسجّل الدخول بحساب Google (إن كان تطبيق Antigravity مسجّلاً فالدخول مشترك غالباً).</li>
+            <li>اضغط «اختبار الاتصال» أدناه، ثم اختره من القائمة بجانب زر الذكاء في الصفحة التي تريدها.</li>
+          </ol>
+          <p class="small muted">العزل: يعمل هنا بمجلد منزل مؤقت فارغ (فلا يحمّل خوادم MCP ولا إعداداتك)، وكل أفعال الأدوات ممنوعة (الأوامر والملفات والروابط و MCP). وإن بدأ أي أداة (مثل البحث في الويب، الذي لا يمكن منعه بإعداد) يُوقف فوراً ويُرفض الرد. وربط Antigravity بـ Second Brain عبر الذاكرة المشتركة والجسر (MCP) داخل تطبيقه باقٍ كما هو.</p>
+          <div class="card-actions"><button type="button" class="btn btn-primary btn-sm" data-action="test-provider" data-provider="antigravity-cli">🧪 اختبار الاتصال</button></div>
+          <div class="report" data-result hidden></div>
         </article>
         <article class="card connect-card" data-provider="ollama">
           <div class="card-head"><h2>🦙 Ollama (محلي، مجاني، بلا إنترنت)</h2><span class="badge" data-status></span></div>

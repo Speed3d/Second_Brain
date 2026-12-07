@@ -45,7 +45,7 @@ const IDENTITY_KEYS: Array<keyof BrandingIdentity> = [
 ];
 /** مفاتيح الإعدادات التي تُنقل إلى settings.json */
 const SETTINGS_KEYS = ['serverPort', 'paths', 'aiConfig', 'connectors', 'watcher', 'notifications', 'security', 'developerMode', 'watchedProjects', 'sync'] as const;
-const VALID_PROVIDERS: AIProviderId[] = ['claude-cli', 'claude', 'gemini', 'ollama', 'local'];
+const VALID_PROVIDERS: AIProviderId[] = ['claude-cli', 'antigravity-cli', 'claude', 'gemini', 'ollama', 'local'];
 
 /**
  * Hint بالعربي: دالة تُرجع المسار الفعلي لمجلد Second-Brain-System محسوباً من موقع هذا الملف،
@@ -121,6 +121,7 @@ export function buildDefaultConfig(): SystemBrandingConfig {
       claudeEffort: 'medium',
       claudeCliModel: 'sonnet',
       claudeCliPath: '',
+      antigravityCliModel: '',
       apiKeysEnabled: false,
       ollamaEndpoint: 'http://127.0.0.1:11434',
       ollamaModel: 'llama3.2',
@@ -273,6 +274,7 @@ export function normalizeSystemConfig(raw: Record<string, unknown>): { config: S
       claudeEffort: effort,
       claudeCliModel: /^[a-z0-9][a-z0-9.\-]{0,79}$/i.test(String(ai.claudeCliModel ?? '')) ? String(ai.claudeCliModel) : defaults.aiConfig.claudeCliModel,
       claudeCliPath: loadClaudeCliPath(ai.claudeCliPath, warnings),
+      antigravityCliModel: /^[a-z0-9][a-z0-9.\-]{0,79}$/i.test(String(ai.antigravityCliModel ?? '')) ? String(ai.antigravityCliModel) : '',
       apiKeysEnabled: ai.apiKeysEnabled === true,
       ollamaEndpoint: loadLocalEndpoint(ai.ollamaEndpoint, defaults.aiConfig.ollamaEndpoint, warnings),
       ollamaModel: str(ai.ollamaModel, defaults.aiConfig.ollamaModel),

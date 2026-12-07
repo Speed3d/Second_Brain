@@ -17,7 +17,7 @@ import { logSystemInfo } from '../../../core/logger.ts';
 import type { AIProviderId } from '../../../shared/types.ts';
 import { askSecondBrainAssistant } from '../../assistant/assistant-engine.ts';
 import { testProviderConnection, TESTABLE_PROVIDERS } from '../../assistant/provider-tester.ts';
-import { buildProviders, PROVIDER_KEY_SECRET_IDS, resolveProviderKeys } from '../../assistant/providers/provider-registry.ts';
+import { buildProviderById, buildProviders, PROVIDER_KEY_SECRET_IDS, resolveProviderKeys } from '../../assistant/providers/provider-registry.ts';
 import { appendConversationTurn } from '../../conversations/conversation-store.ts';
 import { appendFamilyLog } from '../../family-emergency/family-portal.ts';
 import { redactSecrets } from '../../../shared/secret-redaction.ts';
@@ -186,11 +186,16 @@ export function getAssistantRoutes(): RouteDefinition[] {
           projectReports: [],
           memoryCount: 0,
         });
+        // 4.9.0: Antigravity خارج الترتيب الافتراضي، فتُعرض حالة تثبيته أيضاً (inOrder: false) لبطاقته في «الذكاء»
+        const keys = resolveProviderKeys(session?.vault);
+        const extra = providers.some((p) => p.id === 'antigravity-cli')
+          ? []
+          : [buildProviderById('antigravity-cli', config, keys, { assistantNameAr: config.assistantNameAr, familyTitle: config.familyMemberTitle, projects: [], projectReports: [], memoryCount: 0 })];
         const list = await Promise.all(
-          providers.map(async (p) => {
+          [...providers.map((p) => ({ p, inOrder: true })), ...extra.map((p) => ({ p, inOrder: false }))].map(async ({ p, inOrder }) => {
             const configured = p.isConfigured();
             const availability = configured ? await p.checkAvailability() : { ok: false, reasonAr: 'غير مهيّأ' };
-            return { id: p.id, labelAr: p.labelAr, configured, available: availability.ok, reasonAr: availability.reasonAr ?? null };
+            return { id: p.id, labelAr: p.labelAr, configured, available: availability.ok, reasonAr: availability.reasonAr ?? null, inOrder };
           })
         );
         sendJson(res, 200, { vaultUnlocked: Boolean(session), providers: list });
@@ -202,7 +207,7 @@ export function getAssistantRoutes(): RouteDefinition[] {
       commanderOnly: true,
       handler: async ({ res, body, session }) => {
         const providerId = String(body.provider ?? '');
-        if (!TESTABLE_PROVIDERS.includes(providerId as never)) throw new HttpError(400, 'المزوّد يجب أن يكون claude-cli أو claude أو gemini أو ollama.');
+        if (!TESTABLE_PROVIDERS.includes(providerId as never)) throw new HttpError(400, 'المزوّد يجب أن يكون claude-cli أو antigravity-cli أو claude أو gemini أو ollama.');
         sendJson(res, 200, await testProviderConnection(providerId as (typeof TESTABLE_PROVIDERS)[number], session?.vault));
       },
     },

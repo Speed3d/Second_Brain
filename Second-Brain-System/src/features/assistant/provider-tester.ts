@@ -2,7 +2,7 @@
  * ============================================================================
  * الملف: src/features/assistant/provider-tester.ts
  * القسم: Features -> Assistant (اختبار الاتصال بمزوّد ذكاء واحد)
- * Hint بالعربي: يرسل سؤالاً قصيراً جداً لمزوّد واحد (Claude عبر الاشتراك، Claude API، Gemini API، Ollama) ويُرجع النتيجة
+ * Hint بالعربي: يرسل سؤالاً قصيراً جداً لمزوّد واحد (Claude عبر الاشتراك، Antigravity عبر الاشتراك، Claude API، Gemini API، Ollama) ويُرجع النتيجة
  *               وسبب الفشل بالعربية وزمن الاستجابة، حتى يتأكد القائد من أن الربط يعمل.
  *               لا يُرسل أي معلومات شخصية أو سياق: فقط رسالة اختبار ثابتة، بحد أقصى صغير للرد (تكلفة شبه معدومة).
  * ============================================================================
@@ -15,7 +15,7 @@ import { resetClaudeCliStatusCache } from './providers/claude-cli-provider.ts';
 import { buildProviderById, resolveProviderKeys } from './providers/provider-registry.ts';
 
 /** المزوّدون القابلون للاختبار (المعرفة المحلية تعمل دائماً ولا تحتاج اختباراً) */
-export const TESTABLE_PROVIDERS: AIProviderId[] = ['claude-cli', 'claude', 'gemini', 'ollama'];
+export const TESTABLE_PROVIDERS: AIProviderId[] = ['claude-cli', 'antigravity-cli', 'claude', 'gemini', 'ollama'];
 
 /**
  * Hint بالعربي: نتيجة اختبار الاتصال بمزوّد.
@@ -41,6 +41,14 @@ export function suggestFixAr(providerId: AIProviderId, reason: string): string {
     if (/نموذج/.test(reason)) return 'غيّر نموذج Claude عبر الاشتراك في الإعدادات إلى sonnet أو opus.';
     return 'تأكد أن Claude Code يعمل من الطرفية بالأمر: claude -p "مرحبا"، ثم أعد الاختبار.';
   }
+  if (providerId === 'antigravity-cli') {
+    if (/غير مثبّت/.test(reason)) return 'ثبّت Antigravity CLI مرة واحدة. على Windows من PowerShell: irm https://antigravity.google/cli/install.ps1 | iex، وعلى الماك: curl -fsSL https://antigravity.google/cli/install.sh | bash، ثم شغّل agy مرة وسجّل الدخول.';
+    if (/تسجيل الدخول|مسجّل الدخول/.test(reason)) return 'افتح الطرفية وشغّل agy مرة واحدة وسجّل الدخول بحساب Google الذي عليه اشتراك Antigravity.';
+    if (/حد استخدام/.test(reason)) return 'انتظر حتى تتجدد حصة اشتراك Antigravity، أو اختر مزوّداً آخر من القائمة.';
+    if (/نموذج/.test(reason)) return 'اعرض أسماء النماذج بالأمر agy models، ثم صحّح «نموذج Antigravity» في الإعدادات (أو اتركه فارغاً للافتراضي).';
+    if (/أداة/.test(reason)) return 'حاول النموذج استعمال أداة (مثل البحث في الويب) فأُوقف حمايةً لبياناتك. أعد المحاولة؛ وإن تكرر اختر مزوّداً آخر.';
+    return 'تأكد أن Antigravity CLI يعمل من الطرفية بالأمر: agy -p "مرحبا"، ثم أعد الاختبار.';
+  }
   if (providerId === 'ollama') {
     if (/غير مثب|not found|pull/i.test(reason)) return 'ثبّت النموذج بالأمر: ollama pull <اسم النموذج>، أو غيّر اسم النموذج في الإعدادات.';
     return 'تأكد أن Ollama يعمل على هذا الجهاز (افتح برنامج Ollama أو شغّل: ollama serve) وأن العنوان في الإعدادات صحيح.';
@@ -64,7 +72,7 @@ export async function testProviderConnection(providerId: AIProviderId, vault?: U
     memoryCount: 0,
   });
   const ai = config.aiConfig;
-  const model = providerId === 'claude-cli' ? ai.claudeCliModel || 'sonnet' : providerId === 'claude' ? ai.claudeModel : providerId === 'gemini' ? ai.geminiModel : ai.ollamaModel;
+  const model = providerId === 'claude-cli' ? ai.claudeCliModel || 'sonnet' : providerId === 'antigravity-cli' ? ai.antigravityCliModel || 'الافتراضي' : providerId === 'claude' ? ai.claudeModel : providerId === 'gemini' ? ai.geminiModel : ai.ollamaModel;
   const started = Date.now();
   const fail = (reasonAr: string): ProviderTestResult => ({
     providerId,
@@ -78,6 +86,7 @@ export async function testProviderConnection(providerId: AIProviderId, vault?: U
   if (providerId === 'claude-cli') resetClaudeCliStatusCache();
   if (!provider.isConfigured()) {
     if (providerId === 'claude-cli') return fail('Claude Code غير مثبّت على هذا الجهاز.');
+    if (providerId === 'antigravity-cli') return fail('Antigravity CLI غير مثبّت على هذا الجهاز.');
     return fail(vault ? 'لا يوجد مفتاح محفوظ لهذا المزوّد (غير مهيّأ).' : 'غير مهيّأ: الخزنة مقفلة، والمفاتيح محفوظة داخلها.');
   }
   try {

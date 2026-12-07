@@ -215,7 +215,7 @@ export async function runKnowledgeExtractionTests(): Promise<string[]> {
       const cookie = String((await postJson(port, '/api/vault/unlock', { key: real.masterPassword })).headers['set-cookie'] ?? '').split(';')[0];
       const info = JSON.parse((await rawRequest(port, { path: '/api/knowledge/extract', headers: { Cookie: cookie } })).body) as { choice: string; providers: Array<{ id: string; labelAr: string }>; pendingAr: string };
       assert.equal(info.choice, 'auto', 'الافتراضي ترتيب المساعد (قرار القائد)');
-      assert.deepEqual(info.providers.map((p) => p.id), ['auto', 'claude-cli', 'claude', 'gemini', 'ollama'], 'الاختيارات ظاهرة');
+      assert.deepEqual(info.providers.map((p) => p.id), ['auto', 'claude-cli', 'antigravity-cli', 'claude', 'gemini', 'ollama'], 'الاختيارات ظاهرة (و Antigravity منذ 4.9.0)');
       assert.match(info.providers[0].labelAr, /حسب ترتيب المساعد/);
       assert.equal((await postJson(port, '/api/knowledge/extract/provider', { choice: 'local' }, cookie)).status, 400, 'المعرفة المحلية ليست مزوّد استخراج');
       // مزوّد غير مهيّأ يُرفض قبل البدء (Claude Code معطّل عمداً في بيئة الاختبار)

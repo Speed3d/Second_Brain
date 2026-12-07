@@ -44,7 +44,7 @@
   };
   /** 3.1.0: عناصر بوابة العائلة لا تظهر في قوائم الأسرار (لها بطاقتها) */
   const PORTAL_CATEGORIES = ['contact', 'family_instruction'];
-  const PROVIDER_NAMES = { 'claude-cli': 'Claude (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama', local: 'المعرفة المحلية' };
+  const PROVIDER_NAMES = { 'claude-cli': 'Claude (اشتراكك)', 'antigravity-cli': 'Antigravity (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama', local: 'المعرفة المحلية' };
   const MASK = '••••••••••';
 
   const state = {
@@ -3256,7 +3256,7 @@
       const data = await api('/api/assistant/providers');
       line.textContent =
         'المزوّدون بالترتيب: ' +
-        data.providers.map((p) => (PROVIDER_NAMES[p.id] || p.id) + (p.available ? ' ✓' : ' ✗')).join(' ← ') +
+        data.providers.filter((p) => p.inOrder !== false).map((p) => (PROVIDER_NAMES[p.id] || p.id) + (p.available ? ' ✓' : ' ✗')).join(' ← ') +
         (data.vaultUnlocked || !data.providers.some((p) => p.id === 'claude' || p.id === 'gemini') ? '' : ' • افتح الخزنة لاستخدام مفاتيح API المحفوظة فيها');
     } catch (e) {
       line.textContent = '';
@@ -3306,7 +3306,12 @@
     $$('.connect-card').forEach((card) => {
       const badge = $('[data-status]', card);
       const p = data.providers.find((x) => x.id === card.dataset.provider);
-      if (!p) {
+      if (p && p.inOrder === false) {
+        // 4.9.0: Antigravity يُختار من قوائم المزوّد (التقارير والاستخراج والوارد) لا من ترتيب المساعد
+        badge.className = 'badge ' + (p.configured ? 'ok' : 'warn');
+        badge.textContent = p.configured ? '✓ مثبّت، يُختار من القوائم' : '✗ غير مثبّت';
+        badge.title = p.reasonAr || '';
+      } else if (!p) {
         badge.className = 'badge';
         badge.textContent = 'خارج ترتيب المزوّدين';
         badge.title = 'غيّر "الوضع" في الإعدادات ليُستخدم هذا المزوّد';

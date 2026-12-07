@@ -9,7 +9,7 @@
  *               - POST /api/knowledge/device-key     { enabled }  تفعيل النسخة المحلية أو تعطيلها على هذا الجهاز.
  *               4.0.2، الاستخراج بالذكاء (بزر يدوي، والمزوّد يُختار ويُغيَّر في أي وقت):
  *               - GET  /api/knowledge/extract           المزوّد المختار والخيارات، وعدد المحادثات الجديدة، وحالة المهمة.
- *               - POST /api/knowledge/extract/provider  { choice: auto | claude-cli | claude | gemini | ollama }
+ *               - POST /api/knowledge/extract/provider  { choice: auto | claude-cli | antigravity-cli | claude | gemini | ollama }
  *               - POST /api/knowledge/extract/start     { limit? }  مهمة في الخلفية، تتوقف إن قُفلت الخزنة.
  *               - POST /api/knowledge/extract/cancel
  *               4.1.0، لوحة «🧠 المعرفة» وسجل القرارات (التصفية: ?project=<معرّف أو none>&type=<نوع>):
@@ -37,12 +37,13 @@ import {
   listExtractionSources,
   providerChat,
   resolveExtractionProviders,
+  PROVIDER_CHOICES,
   setExtractionProviderChoice,
   startExtractionJob,
 } from '../../knowledge/extraction-service.ts';
 
 /** أسماء المزوّدين بالعربية (كما في الواجهة) */
-export const PROVIDER_LABELS_AR: Record<string, string> = { 'claude-cli': 'Claude (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama' };
+export const PROVIDER_LABELS_AR: Record<string, string> = { 'claude-cli': 'Claude (اشتراكك)', 'antigravity-cli': 'Antigravity (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama' };
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 
 function kkOf(session: RouteContext['session']): Buffer {
@@ -186,7 +187,7 @@ export function getKnowledgeRoutes(): RouteDefinition[] {
         const sources = listExtractionSources(kkOf(session), { vault, config });
         const choice = getExtractionProviderChoice();
         const order = resolveExtractionProviders('auto', vault, config).map((p) => PROVIDER_LABELS_AR[p.id] ?? p.id);
-        const providers = (['auto', 'claude-cli', 'claude', 'gemini', 'ollama'] as const).map((id) => ({
+        const providers = PROVIDER_CHOICES.map((id) => ({
           id,
           labelAr: id === 'auto' ? `حسب ترتيب المساعد (${order.join(' ← ') || 'لا مزوّد'})` : PROVIDER_LABELS_AR[id],
           configured: id === 'auto' ? order.length > 0 : resolveExtractionProviders(id, vault, config)[0].isConfigured(),

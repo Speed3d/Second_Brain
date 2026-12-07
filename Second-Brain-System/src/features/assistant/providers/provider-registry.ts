@@ -10,6 +10,7 @@
 
 import type { AIProviderId, SystemBrandingConfig } from '../../../shared/types.ts';
 import type { UnlockedVault } from '../../vault/vault-manager.ts';
+import { createAntigravityCliProvider, locateAntigravityCli } from './antigravity-cli-provider.ts';
 import { createClaudeCliProvider, locateClaudeCli } from './claude-cli-provider.ts';
 import { createClaudeProvider } from './claude-provider.ts';
 import { createGeminiProvider } from './gemini-provider.ts';
@@ -32,6 +33,7 @@ export interface ProviderKeys {
  * Hint بالعربي: دالة تحديد ترتيب المزوّدين: من providerOrder إن وُجد، وإلا من الوضع (هجين/سحابي/محلي).
  *               الافتراضي بلا فواتير إضافية: Claude عبر الاشتراك ثم Ollama. مزوّدو API (Claude و Gemini)
  *               لا يُضافون إلا عند تفعيل الخيار المتقدم apiKeysEnabled. المحلي يُضاف آخراً دائماً ولا يتكرر أي مزوّد.
+ *               Antigravity عبر الاشتراك (4.9.0) لا يدخل الترتيب الافتراضي: يُختار في قوائم المزوّد، أو يُضاف إلى providerOrder.
  */
 export function resolveProviderOrder(ai: SystemBrandingConfig['aiConfig']): AIProviderId[] {
   let order: AIProviderId[];
@@ -75,6 +77,7 @@ export function buildProviderById(id: AIProviderId, config: SystemBrandingConfig
   const ai = config.aiConfig;
   const timeoutMs = ai.requestTimeoutMs ?? 120000;
   if (id === 'claude-cli') return createClaudeCliProvider({ launch: locateClaudeCli(ai.claudeCliPath), model: ai.claudeCliModel || 'sonnet', timeoutMs });
+  if (id === 'antigravity-cli') return createAntigravityCliProvider({ launch: locateAntigravityCli(), model: ai.antigravityCliModel || '', timeoutMs });
   if (id === 'claude') return createClaudeProvider({ apiKey: keys.claude, model: ai.claudeModel, effort: ai.claudeEffort, timeoutMs });
   if (id === 'gemini') return createGeminiProvider({ apiKey: keys.gemini, model: ai.geminiModel, timeoutMs });
   if (id === 'ollama') return createOllamaProvider({ endpoint: ai.ollamaEndpoint, model: ai.ollamaModel, timeoutMs });

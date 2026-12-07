@@ -60,6 +60,7 @@ import { runOsNotificationTests } from './45-os-notifications.test.ts';
 import { runReportsTests } from './46-reports.test.ts';
 import { runReportAiTests } from './47-report-ai.test.ts';
 import { runAgentsTests } from './48-agents.test.ts';
+import { runAntigravityProviderTests } from './49-antigravity-provider.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -310,6 +311,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '48. اختبارات الوكلاء و«🧠 تحليل شامل» (أدوات قراءة فقط ولقطة مجمّدة، والأدوار الثلاثة بالقواعد ولكل رقم مصدره، والدمج بحارس الأرقام، وحد 4 استدعاءات و 3 دقائق، والحفظ والمزامنة بلا تعارض، والمسارات والعائلة معزولة)',
       file: 'tests/48-agents.test.ts',
       runner: runAgentsTests,
+    },
+    {
+      name: '49. اختبارات مزوّد «Antigravity عبر الاشتراك» (العزل بمنزل مؤقت ومنع كل الأفعال، والنص من stdin، والإيقاف عند أول خطوة أداة، والأخطاء بالعربية، وفي القوائم الثلاث وخارج ترتيب المساعد، والمسارات بمحاكٍ وهمي)',
+      file: 'tests/49-antigravity-provider.test.ts',
+      runner: runAntigravityProviderTests,
     },
   ];
 

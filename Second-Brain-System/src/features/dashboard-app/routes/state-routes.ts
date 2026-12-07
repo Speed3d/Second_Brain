@@ -144,6 +144,7 @@ export function buildEditableSettings(): Record<string, unknown> {
       claudeEffort: c.aiConfig.claudeEffort,
       claudeCliModel: c.aiConfig.claudeCliModel ?? 'sonnet',
       claudeCliPath: c.aiConfig.claudeCliPath ?? '',
+      antigravityCliModel: c.aiConfig.antigravityCliModel ?? '',
       apiKeysEnabled: c.aiConfig.apiKeysEnabled === true,
       geminiModel: c.aiConfig.geminiModel,
       ollamaEndpoint: c.aiConfig.ollamaEndpoint,
@@ -332,7 +333,7 @@ export function getStateRoutes(): RouteDefinition[] {
           ? undefined
           : Array.isArray(ai.providerOrder)
             ? ai.providerOrder.map((p) => {
-                if (!['claude-cli', 'claude', 'gemini', 'ollama', 'local'].includes(String(p))) throw new HttpError(400, `مزوّد غير معروف: ${String(p)}`);
+                if (!['claude-cli', 'antigravity-cli', 'claude', 'gemini', 'ollama', 'local'].includes(String(p))) throw new HttpError(400, `مزوّد غير معروف: ${String(p)}`);
                 return p as AIProviderId;
               })
             : (() => { throw new HttpError(400, 'providerOrder يجب أن يكون قائمة.'); })();
@@ -370,6 +371,7 @@ export function getStateRoutes(): RouteDefinition[] {
           claudeEffort: ['low', 'medium', 'high'].includes(String(ai.claudeEffort)) ? ai.claudeEffort : 'medium',
           ...(ai.claudeCliModel !== undefined ? { claudeCliModel: validateSettingString(ai.claudeCliModel, 'claudeCliModel', { max: 80, pattern: /^[a-z0-9][a-z0-9.-]{0,79}$/i }) } : {}),
           ...(claudeCliPath !== undefined ? { claudeCliPath } : {}),
+          ...(ai.antigravityCliModel !== undefined ? { antigravityCliModel: validateSettingString(ai.antigravityCliModel, 'antigravityCliModel', { max: 80, allowEmpty: true, pattern: /^[a-z0-9][a-z0-9.-]{0,79}$/i }) } : {}),
           ...(ai.apiKeysEnabled !== undefined ? { apiKeysEnabled: ai.apiKeysEnabled === true } : {}),
           geminiModel: validateSettingString(ai.geminiModel, 'geminiModel', { pattern: modelPattern }),
           ollamaEndpoint: validateLocalEndpoint(ai.ollamaEndpoint),

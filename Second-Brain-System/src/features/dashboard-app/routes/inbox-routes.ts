@@ -27,7 +27,7 @@ import { ATTACHMENTS_WARN_BYTES, MAX_ATTACHMENT_BYTES, listBlobFiles, readBlob }
 import { INBOX_ID, INBOX_TYPE_LABELS_AR, type InboxItem } from '../../inbox/inbox-types.ts';
 import { HttpError, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import { InboxAiError, InboxAiReplyError, classifyInboxWithAi, getInboxAiProvider, setInboxAiProvider } from '../../inbox/inbox-ai.ts';
-import { providerChat, resolveExtractionProviders } from '../../knowledge/extraction-service.ts';
+import { PROVIDER_CHOICES, providerChat, resolveExtractionProviders } from '../../knowledge/extraction-service.ts';
 import { PROVIDER_LABELS_AR } from './knowledge-routes.ts';
 import { isActiveVaultSession } from '../session-manager.ts';
 
@@ -44,7 +44,7 @@ export function providerOptions(session: RouteContext['session'], choice: string
   const order = resolveExtractionProviders('auto', vault).map((p) => PROVIDER_LABELS_AR[p.id] ?? p.id);
   return {
     choice,
-    providers: (['auto', 'claude-cli', 'claude', 'gemini', 'ollama'] as const).map((id) => ({
+    providers: PROVIDER_CHOICES.map((id) => ({
       id,
       labelAr: id === 'auto' ? `حسب ترتيب المساعد (${order.join(' ← ') || 'لا مزوّد'})` : PROVIDER_LABELS_AR[id],
       configured: id === 'auto' ? order.length > 0 : resolveExtractionProviders(id, vault)[0].isConfigured(),

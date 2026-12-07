@@ -15,7 +15,7 @@ import { readRawSettings, updateSystemSettings } from '../../core/config-manager
 import { redactSecrets } from '../../shared/secret-redaction.ts';
 import { ensureDirectoryExists, writeFileAtomic } from '../../shared/file-helpers.ts';
 import { UNTRUSTED_RULE_AR, wrapUntrusted } from '../assistant/untrusted-content.ts';
-import type { ExtractionChat, ExtractionProviderChoice } from '../knowledge/extraction-service.ts';
+import { PROVIDER_CHOICES, type ExtractionChat, type ExtractionProviderChoice } from '../knowledge/extraction-service.ts';
 import { readTasks, writeTaskValue } from '../tasks/task-store.ts';
 import { allowedNumbers, guardNumbers } from './number-guard.ts';
 import { defaultReportDirs, readReportPrefs, type ReportDirs } from './report-service.ts';
@@ -24,7 +24,7 @@ import { REPORT_ID, validateReport, type ReportRecord } from './report-types.ts'
 
 export class ReportWriterError extends Error {}
 
-const CHOICES: ExtractionProviderChoice[] = ['auto', 'claude-cli', 'claude', 'gemini', 'ollama'];
+const CHOICES = PROVIDER_CHOICES;
 const MAX_ATTEMPTS = 2;
 
 export function getReportsAiProvider(): ExtractionProviderChoice {

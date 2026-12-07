@@ -298,7 +298,12 @@ export function applyExtraction(kk: Buffer, src: ExtractionSource, items: Extrac
 
 /** auto = ترتيب المساعد في الإعدادات، أو مزوّد واحد بعينه */
 export type ExtractionProviderChoice = 'auto' | Exclude<AIProviderId, 'local'>;
-const CHOICES: ExtractionProviderChoice[] = ['auto', 'claude-cli', 'claude', 'gemini', 'ollama'];
+/**
+ * Hint بالعربي: قائمة الاختيار الواحدة لقوائم المزوّد الثلاث (الاستخراج، وتصنيف الوارد، والتقارير والتحليل الشامل).
+ *               4.9.0: أُضيف Antigravity عبر الاشتراك (قرار القائد: في كل القوائم).
+ */
+export const PROVIDER_CHOICES: readonly ExtractionProviderChoice[] = ['auto', 'claude-cli', 'antigravity-cli', 'claude', 'gemini', 'ollama'];
+const CHOICES = PROVIDER_CHOICES;
 
 /**
  * Hint بالعربي: اختيار مزوّد الاستخراج على هذا الجهاز (الافتراضي auto).

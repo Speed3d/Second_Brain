@@ -43,6 +43,8 @@ export interface SystemBrandingConfig {
     claudeCliModel?: string;
     /** مسار برنامج Claude Code (اختياري؛ يُبحث عنه تلقائياً إن تُرك فارغاً) */
     claudeCliPath?: string;
+    /** نموذج Antigravity عبر الاشتراك (Antigravity CLI، 4.9.0): فارغ = نموذجه الافتراضي، والأسماء من «agy models» */
+    antigravityCliModel?: string;
     /** خيار متقدم: استخدام مفاتيح API (فوترة منفصلة عن الاشتراكات)؛ مطفأ افتراضياً */
     apiKeysEnabled?: boolean;
     ollamaEndpoint: string;
@@ -82,7 +84,7 @@ export interface SystemBrandingConfig {
 /**
  * Hint بالعربي: معرّفات مزوّدي الذكاء الاصطناعي المدعومين.
  */
-export type AIProviderId = 'claude-cli' | 'claude' | 'gemini' | 'ollama' | 'local';
+export type AIProviderId = 'claude-cli' | 'antigravity-cli' | 'claude' | 'gemini' | 'ollama' | 'local';
 
 /**
  * Hint بالعربي: حقول الهوية فقط (تُحفظ في branding.json)؛ بقية الإعدادات في settings.json.

@@ -372,8 +372,10 @@ export async function runIntegrationTests(): Promise<string[]> {
     // المحادثة العائلية التي حُفظت هنا لا تبقى للحزم التالية (tests/13 يعدّ محادثاته)
     if (doneData.conversationId) assert.equal((await postJson(port, `/api/conversations/${doneData.conversationId}/delete`, {}, famCookie)).status, 200);
     const providersRes = await fetch(`http://127.0.0.1:${port}/api/assistant/providers`);
-    const providers = (await providersRes.json()) as { providers: Array<{ id: string; available: boolean }> };
-    assert.deepEqual(providers.providers.map((p) => [p.id, p.available]), [['local', true]]);
+    const providers = (await providersRes.json()) as { providers: Array<{ id: string; available: boolean; inOrder: boolean }> };
+    assert.deepEqual(providers.providers.filter((p) => p.inOrder).map((p) => [p.id, p.available]), [['local', true]]);
+    // 4.9.0: Antigravity خارج الترتيب يُعرض لبطاقته وحدها (غير مثبّت في الاختبارات: SECOND_BRAIN_ANTIGRAVITY_CLI=none)
+    assert.deepEqual(providers.providers.filter((p) => !p.inOrder).map((p) => [p.id, p.available]), [['antigravity-cli', false]]);
 
     // الإعدادات: القراءة والحفظ تتطلبان إعادة إدخال كلمة المرور الرئيسية (مفتاح الطوارئ لا يكفي)
     resetSessionStateForTests();
