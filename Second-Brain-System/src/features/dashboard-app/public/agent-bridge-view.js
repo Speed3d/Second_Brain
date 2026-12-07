@@ -434,11 +434,23 @@
                         })
                       )
                     : null,
+                  a.ollamaLaunch
+                    ? el('details', {
+                        children: [
+                          el('summary', { className: 'small', text: '🦙 تشغيل هذا الوكيل (Claude Code على Ollama)' }),
+                          el('p', { className: 'small muted', text: 'افتح PowerShell أو Terminal في مجلد المشروع الذي يعمل عليه، والصق هذا السطر. يشغّل Claude Code على نموذج Ollama بملف MCP مستقل فيه معرّف هذا الوكيل وحده، فلا يأخذ معرّف Claude الحقيقي. والملف يُكتب عند حفظ الوكيل.' }),
+                          el('pre', { className: 'mono small pre-wrap', attrs: { dir: 'ltr' }, text: a.ollamaLaunch.command }),
+                          h.button('📋 نسخ سطر التشغيل', 'btn-ghost btn-sm', () => copyText(a.ollamaLaunch.command)),
+                          el('p', { className: 'small muted', text: 'النموذج من حقل «النموذج» (مثل qwen3:4b)، ونزّله أولاً: ollama pull <الاسم>. واسم البرنامج المتوقع: claude-code.' }),
+                          el('p', { className: 'small', text: '⚠️ يحتاج نافذة سياق 24 ألفاً على الأقل (تعليمات Claude Code طويلة، وبالنافذة الافتراضية يُقص السؤال فلا يراه النموذج)، ونموذجاً يتسع مع نافذته في ذاكرة الكرت. اصنع نسخة بنافذة أكبر بملف Modelfile فيه سطران: FROM <النموذج> و PARAMETER num_ctx 24576، ثم ollama create <اسم جديد> -f Modelfile. على كرت 4 غيغابايت لم يُكمل سؤالاً بسيطاً في 10 دقائق (4.10.0): المكتبي (24 غيغابايت) هو المكان المناسب.' }),
+                        ],
+                      })
+                    : null,
                   el('details', {
                     children: [
                       el('summary', { className: 'small', text: '🧩 سطر إعداد MCP لهذا الوكيل' }),
                       el('p', { className: 'small muted', text: 'في إعداد MCP لبرنامج هذا الوكيل (~/.claude.json لـ Claude Code، أو ~/.gemini/config/mcp_config.json لـ Antigravity 2.0، ومساره الدقيق من زر «Copy Config File Path» في Customizations ← Installed ← MCP Servers)، اجعل خادم second-brain بهذا الشكل، ثم أعد تشغيل البرنامج. المعرّف بعد --agent هو ما يعرّف الوكيل.' }),
-                      a.harness === 'claude-code-ollama' ? el('p', { className: 'small', text: '⚠️ Claude Code على Ollama يقرأ إعداد Claude Code نفسه: أعطه ملف إعداد MCP مستقلاً (--mcp-config) حتى لا يأخذ معرّف Claude.' }) : null,
+                      a.harness === 'claude-code-ollama' ? el('p', { className: 'small', text: '⚠️ لا تضع هذا في ~/.claude.json: Claude Code على Ollama يقرأ إعداد Claude Code نفسه. استعمل سطر التشغيل أعلاه (ملفه المستقل جاهز).' }) : null,
                       el('pre', { className: 'mono small pre-wrap', attrs: { dir: 'ltr' }, text: a.mcp.json }),
                       h.button('📋 نسخ', 'btn-ghost btn-sm', () => copyText(a.mcp.json)),
                     ],

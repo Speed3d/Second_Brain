@@ -6,7 +6,7 @@
  *               وهنا وحدها يُعتمد أو يُرجع أو يُوجَّه، فلا أداة MCP تفعل ذلك.
  *               - GET  /api/bridge/state              الوكلاء، والخيوط، وما ينتظر القائد، والمشاريع، والنمط الافتراضي.
  *               - GET  /api/bridge/thread?id=         خيط كامل: الضوابط بإصداراتها، وكل جولاته بحالاتها.
- *               - POST /api/bridge/agents/save        إضافة وكيل أو تعديله.
+ *               - POST /api/bridge/agents/save        إضافة وكيل أو تعديله (ولوكيل Ollama يكتب ملف MCP المستقل، 4.10.0).
  *               - POST /api/bridge/agents/adopt       { id } اعتماد اسم البرنامج الذي ظهر آخر مرة بمعرّفه.
  *               - POST /api/bridge/threads/create     { projectId, title, lead, supervisor, executors, mode, charter? }
  *               - POST /api/bridge/threads/update     { id, title?, lead?, supervisor?, executors?, status? }
@@ -50,6 +50,7 @@ import {
   type MessageRecord,
   type ThreadRecord,
 } from '../../agent-bridge/bridge-types.ts';
+import { ollamaLaunchInfo, writeOllamaLaunchConfig } from '../../agent-bridge/ollama-launch.ts';
 import { AR_COUNT, countAr } from '../../../shared/arabic-count.ts';
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 
@@ -84,7 +85,8 @@ function name(data: BridgeData, id: string): string {
 }
 
 function agentView(a: AgentRecord): Record<string, unknown> {
-  return { ...a, harnessAr: HARNESS_LABELS_AR[a.harness], mcp: mcpConfigFor(a.id) };
+  // 4.10.0: لوكيل «Claude Code على Ollama» ملف MCP مستقل وسطر تشغيل (ollama-launch.ts)
+  return { ...a, harnessAr: HARNESS_LABELS_AR[a.harness], mcp: mcpConfigFor(a.id), ollamaLaunch: ollamaLaunchInfo(a) };
 }
 
 function messageView(data: BridgeData, m: MessageRecord): Record<string, unknown> {
@@ -188,7 +190,8 @@ export function getBridgeRoutes(): RouteDefinition[] {
       ...commander,
       handler: ({ res, body, session }) => {
         const a = run(() => saveAgent(bkOf(session), { id: body.id, nameAr: body.nameAr, harness: body.harness, model: body.model, device: body.device, capability: body.capability, expectedClient: body.expectedClient, enabled: body.enabled }));
-        sendJson(res, 200, { ok: true, agent: agentView(a), messageAr: `✅ حُفظ الوكيل «${a.nameAr}».` });
+        const launch = writeOllamaLaunchConfig(a);
+        sendJson(res, 200, { ok: true, agent: agentView(a), messageAr: `✅ حُفظ الوكيل «${a.nameAr}».${launch ? ' وكُتب ملف MCP المستقل له، وسطر التشغيل في بطاقته.' : ''}` });
       },
     },
     {

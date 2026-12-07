@@ -61,6 +61,7 @@ import { runReportsTests } from './46-reports.test.ts';
 import { runReportAiTests } from './47-report-ai.test.ts';
 import { runAgentsTests } from './48-agents.test.ts';
 import { runAntigravityProviderTests } from './49-antigravity-provider.test.ts';
+import { runOllamaAgentLaunchTests } from './50-ollama-agent-launch.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -316,6 +317,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '49. اختبارات مزوّد «Antigravity عبر الاشتراك» (العزل بمنزل مؤقت ومنع كل الأفعال، والنص من stdin، والإيقاف عند أول خطوة أداة، والأخطاء بالعربية، وفي القوائم الثلاث وخارج ترتيب المساعد، والمسارات بمحاكٍ وهمي)',
       file: 'tests/49-antigravity-provider.test.ts',
       runner: runAntigravityProviderTests,
+    },
+    {
+      name: '50. اختبارات وكيل Ollama المحلي في الجسر (ملف MCP المستقل بمعرّف الوكيل وحده، وسطر التشغيل بـ --strict-mcp-config ورفض النموذج المحقون، وغير وكلاء Ollama بلا ملف، والحفظ عبر الخادم)',
+      file: 'tests/50-ollama-agent-launch.test.ts',
+      runner: runOllamaAgentLaunchTests,
     },
   ];
 
