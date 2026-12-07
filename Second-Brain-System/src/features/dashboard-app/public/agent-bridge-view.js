@@ -424,7 +424,7 @@
                   }),
                   el('p', { className: 'small muted', text: a.harnessAr + (a.model ? ' · ' + a.model : '') + (a.device ? ' · ' + a.device : '') }),
                   el('p', { className: 'small', text: a.expectedClient ? 'البرنامج المتوقع: ' + a.expectedClient : '⚠️ لم يُحدَّد اسم البرنامج بعد: أدوات الجسر مرفوضة له حتى تعتمده.' }),
-                  seen ? el('p', { className: 'small muted', text: 'آخر ظهور: ' + (seen.client || 'بلا اسم') + (seen.version ? ' ' + seen.version : '') + ' · ' + h.formatDate(seen.at) + (seen.accepted ? ' · ✅ قُبل' : ' · ⛔ رُفض') }) : el('p', { className: 'small muted', text: 'لم يتصل بالجسر بعد.' }),
+                  seen ? el('p', { className: 'small muted', text: 'آخر ظهور: ' + (seen.client || 'بلا اسم') + (seen.version ? ' ' + seen.version : '') + (seen.device ? ' · على «' + seen.device + '»' : '') + ' · ' + h.formatDate(seen.at) + (seen.accepted ? ' · ✅ قُبل' : ' · ⛔ رُفض') }) : el('p', { className: 'small muted', text: 'لم يتصل بالجسر بعد.' }),
                   canAdopt
                     ? h.button('✅ اعتماد «' + seen.client + '» برنامجاً لهذا الوكيل', 'btn-primary btn-sm', (e) =>
                         h.busy(e.currentTarget, async () => {

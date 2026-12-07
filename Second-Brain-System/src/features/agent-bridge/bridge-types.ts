@@ -83,8 +83,8 @@ export interface AgentRecord {
   /** اسم البرنامج كما يرسله في clientInfo عند initialize. فارغ = لم يُحدَّد بعد، فتُرفض أدوات الجسر له */
   expectedClient: string;
   enabled: boolean;
-  /** آخر برنامج ظهر بهذا المعرّف (لاعتماد اسمه من الواجهة) */
-  lastSeen: { client: string; version: string; at: string; accepted: boolean } | null;
+  /** آخر برنامج ظهر بهذا المعرّف (لاعتماد اسمه من الواجهة)، و device اسم الجهاز الذي ظهر عليه (4.11.0، فارغ قبلها) */
+  lastSeen: { client: string; version: string; at: string; accepted: boolean; device: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -208,7 +208,13 @@ export function validateAgent(v: unknown): AgentRecord {
     expectedClient: text(o.expectedClient, 'اسم البرنامج المتوقع', LIMITS.client).trim(),
     enabled: o.enabled !== false,
     lastSeen: lastSeen
-      ? { client: text(lastSeen.client, 'البرنامج', LIMITS.client), version: text(lastSeen.version, 'الإصدار', LIMITS.client), at: iso(lastSeen.at, 'آخر ظهور'), accepted: lastSeen.accepted === true }
+      ? {
+          client: text(lastSeen.client, 'البرنامج', LIMITS.client),
+          version: text(lastSeen.version, 'الإصدار', LIMITS.client),
+          at: iso(lastSeen.at, 'آخر ظهور'),
+          accepted: lastSeen.accepted === true,
+          device: lastSeen.device === undefined ? '' : text(lastSeen.device, 'جهاز آخر ظهور', LIMITS.device),
+        }
       : null,
     createdAt: iso(o.createdAt, 'الإنشاء'),
     updatedAt: iso(o.updatedAt, 'التحديث'),

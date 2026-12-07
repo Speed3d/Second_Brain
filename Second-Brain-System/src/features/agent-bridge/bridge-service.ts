@@ -15,7 +15,10 @@
  */
 
 import * as crypto from 'node:crypto';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { redactSecrets } from '../../shared/secret-redaction.ts';
+import { readDeviceInfo } from '../sync/sync-context.ts';
 import { readBridge, resolveBridgeDir, writeBridgeRecord, type BridgeData } from './bridge-store.ts';
 import {
   AGENT_HARNESSES,
@@ -102,7 +105,9 @@ export function resolveMcpAgent(bk: Buffer, agentIdArg: string | null, client: {
   const agent = readBridge(bk, dir).agents.get(agentIdArg);
   if (!agent) throw new BridgeError(`الوكيل «${agentIdArg}» غير مسجّل في الجسر. سجّله أولاً من لوحة «🌉 جسر الوكلاء».`);
   const accepted = agent.enabled && agent.expectedClient !== '' && agent.expectedClient === client.name;
-  writeBridgeRecord(bk, 'agent', { ...agent, lastSeen: { client: client.name.slice(0, LIMITS.client), version: client.version.slice(0, LIMITS.client), at: nowIso(now), accepted } }, dir);
+  // 4.11.0: ومعه اسم الجهاز (الجسر يتزامن، فيعرف القائد أين ظهر الوكيل آخر مرة)
+  const device = (readDeviceInfo(path.dirname(dir))?.deviceName ?? os.hostname()).slice(0, LIMITS.device);
+  writeBridgeRecord(bk, 'agent', { ...agent, lastSeen: { client: client.name.slice(0, LIMITS.client), version: client.version.slice(0, LIMITS.client), at: nowIso(now), accepted, device } }, dir);
   if (!agent.enabled) throw new BridgeError(`الوكيل «${agent.nameAr}» معطّل في الجسر.`);
   if (!agent.expectedClient) throw new BridgeError(`لم يُحدَّد اسم البرنامج للوكيل «${agent.nameAr}» بعد. ظهر الآن باسم «${client.name || 'بلا اسم'}»: اعتمده من لوحة «🌉 جسر الوكلاء» ← «🤖 الوكلاء» إن كان هو.`);
   if (agent.expectedClient !== client.name) throw new BridgeError(`البرنامج المتصل «${client.name || 'بلا اسم'}» لا يطابق المسجّل للوكيل «${agent.nameAr}». رُفض الطلب.`);

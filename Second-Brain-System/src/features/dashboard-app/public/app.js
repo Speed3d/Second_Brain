@@ -326,7 +326,7 @@
   /** اسم مفهوم لنوع السجل في المزامنة */
   function syncRecordLabel(key) {
     const kind = key.split(':')[0];
-    return ({ obs: '📄 ملف Obsidian: ', secret: '🔑 سرّ في الخزنة ', memory: '🧠 سجل ذاكرة ', project: '📁 مشروع ', conv: '💬 محادثة ', flog: '📝 سجل الطوارئ ', branding: '🪪 الهوية', vaultkeys: '🔐 مفاتيح الخزنة', know: '🧠 معرفة ', task: '✅ مهمة أو هدف ' })[kind] || key;
+    return ({ obs: '📄 ملف Obsidian: ', secret: '🔑 سرّ في الخزنة ', memory: '🧠 سجل ذاكرة ', project: '📁 مشروع ', conv: '💬 محادثة ', flog: '📝 سجل الطوارئ ', branding: '🪪 الهوية', vaultkeys: '🔐 مفاتيح الخزنة', know: '🧠 معرفة ', task: '✅ مهمة أو هدف ', bridge: '🌉 جسر الوكلاء ' })[kind] || key;
   }
 
   function syncRecordPath(key) {

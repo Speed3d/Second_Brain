@@ -62,6 +62,7 @@ import { runReportAiTests } from './47-report-ai.test.ts';
 import { runAgentsTests } from './48-agents.test.ts';
 import { runAntigravityProviderTests } from './49-antigravity-provider.test.ts';
 import { runOllamaAgentLaunchTests } from './50-ollama-agent-launch.test.ts';
+import { runBridgeSyncTests } from './51-bridge-sync.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -322,6 +323,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '50. اختبارات وكيل Ollama المحلي في الجسر (ملف MCP المستقل بمعرّف الوكيل وحده، وسطر التشغيل بـ --strict-mcp-config ورفض النموذج المحقون، وغير وكلاء Ollama بلا ملف، والحفظ عبر الخادم)',
       file: 'tests/50-ollama-agent-launch.test.ts',
       runner: runOllamaAgentLaunchTests,
+    },
+    {
+      name: '51. اختبارات مزامنة جسر الوكلاء (الدمج التلقائي المتماثل، واجتماع جسري جهازين، والقراءة المتزامنة بلا تعارض، وآخر ظهور باسم الجهاز، وأول قرار يبقى، والضوابط المختلفة تعارض حقيقي، والتحاق جهاز ثالث وملف وكيل Ollama عليه)',
+      file: 'tests/51-bridge-sync.test.ts',
+      runner: runBridgeSyncTests,
     },
   ];
 

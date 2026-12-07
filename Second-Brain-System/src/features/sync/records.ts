@@ -18,6 +18,8 @@
  *                 و task:alert/<id> تنبيه و task:pref/<id> تفضيلات القواعد (4.6.0)، و task:report/<id> تقرير (4.7.0)، و task:analysis/<id> تحليل شامل (4.8.0)،
  *                 و task:blob/<id> مرفق وارد (4.5.1): محتواه بايتاته المختومة كما هي (ثابتة، فالبصمة واحدة على الجهازين)،
  *                 كالمعرفة، ويُختم محلياً بمفتاح المهام (TK مشتق من مفتاح المعرفة).
+ *               - bridge:agent/<id> و bridge:thread/<id> و bridge:charter/<id> و bridge:message/<id>: جسر الوكلاء (4.11.0).
+ *                 المحتوى منطقي (JSON) ويُختم محلياً بمفتاح الجسر (BK)، وتعديلان متزامنان يُدمجان تلقائياً (bridge-merge.ts).
  *               كل سجل محتواه بايتات، وبصمته SHA-256. التطبيق على الجهاز يتم كمعاملة: إن فشل أي سجل
  *               تُعاد السجلات التي تغيّرت إلى ما كانت عليه.
  * ============================================================================
@@ -39,6 +41,8 @@ import { deriveKnowledgeKey, listKnowledgeFiles, openKnowledgeRecord, removeKnow
 import { refreshKnowledgeExport } from '../knowledge/obsidian-export.ts';
 import { deriveTaskKey, listTaskFiles, openTaskRecord, removeTaskRecord, validateTaskValue, writeTaskValue, type TaskRecordKind } from '../tasks/task-store.ts';
 import { listBlobFiles, removeBlob, writeSealedBlob } from '../inbox/inbox-blobs.ts';
+import { deriveBridgeKey, listBridgeFiles, openBridgeFile, readBridge, removeBridgeRecord, validateBridgeValue, writeBridgeRecord, type BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
+import { writeOllamaLaunchConfig } from '../agent-bridge/ollama-launch.ts';
 import type { WatchedProjectConfig } from '../../shared/types.ts';
 
 /** ملفات Obsidian الخاصة بواجهة كل جهاز (لا تُزامَن) */
@@ -130,6 +134,10 @@ function tasksDir(ctx: SyncContext): string {
   return path.join(ctx.dataDir, 'tasks');
 }
 
+function bridgeDir(ctx: SyncContext): string {
+  return path.join(ctx.dataDir, 'agent-bridge');
+}
+
 /** مفتاح المعرفة من الجلسة، أو null إن لم تكن جلسة قائد (العائلة والخزنة الممسوحة) */
 function knowledgeKeyOf(vault: UnlockedVault): Buffer | null {
   try {
@@ -192,6 +200,16 @@ export function readLocalRecords(ctx: SyncContext, vault: UnlockedVault): Record
     }
     // 4.5.1: مرفقات الوارد: البايتات المختومة كما هي (لا فك تشفير في كل دورة). المستقبِل يتحقق قبل الكتابة
     for (const b of listBlobFiles(tasksDir(ctx))) map.set(`task:blob/${b.id}`, fs.readFileSync(b.file));
+    // 4.11.0: جسر الوكلاء (مفتاحه BK مشتق من مفتاح المعرفة). المحتوى منطقي (JSON)، والوكيل بمعرّفه بلا A-
+    const bk = deriveBridgeKey(kk);
+    for (const f of listBridgeFiles(bridgeDir(ctx))) {
+      try {
+        const value = openBridgeFile(bk, f.kind, fs.readFileSync(f.file));
+        map.set(`bridge:${f.kind}/${value.id}`, json(value));
+      } catch {
+        // تالف أو بمفتاح آخر: يبقى على القرص ولا يُنشر
+      }
+    }
   }
   // ISS-025: المفتاح دائماً بصيغة NFC. الملف ذو الاسم المركّب يتقدّم إن وُجد اسمان للملف نفسه
   const later: Array<{ rel: string; file: string }> = [];
@@ -409,6 +427,32 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     }
   }
 
+  // 4.11.0: جسر الوكلاء: يُتحقق من كل سجل ثم يُختم بمفتاح الجسر. المعرّف في المفتاح يجب أن يطابق المحتوى
+  const bridgeWrites = byKind.get('bridge') ?? [];
+  if (bridgeWrites.length) {
+    const kk = knowledgeKeyOf(vault);
+    if (!kk) throw new Error('سجلات الجسر تحتاج جلسة القائد.');
+    const bk = deriveBridgeKey(kk);
+    for (const w of bridgeWrites) {
+      const m = /^(agent|thread|charter|message)\/(.+)$/.exec(recordId(w.key));
+      if (!m) throw new Error(`مفتاح جسر غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
+      const kind = m[1] as BridgeRecordKind;
+      if (w.content === null) {
+        removeBridgeRecord(kind, m[2], bridgeDir(ctx));
+        continue;
+      }
+      const value = validateBridgeValue(kind, JSON.parse(w.content.toString('utf8')) as unknown);
+      if (value.id !== m[2]) throw new Error('سجل جسر لا يطابق معرّفه في سجل المزامنة.');
+      writeBridgeRecord(bk, kind, value, bridgeDir(ctx));
+    }
+    // وكلاء Ollama: كل جهاز يكتب ملف MCP المستقل بمساراته هو (فالوكيل المسجّل على جهاز يجد سطره جاهزاً على الآخر)
+    try {
+      for (const agent of readBridge(bk, bridgeDir(ctx)).agents.values()) writeOllamaLaunchConfig(agent, path.join(ctx.dataDir, 'agent-launch'));
+    } catch (err) {
+      logSystemInfo('Sync', `تعذّرت كتابة ملفات تشغيل وكلاء Ollama: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   // 4.0.3: معرفة أو مشاريع وصلت من جهاز آخر ← تحديث التصدير إلى Obsidian هنا (المحتوى حتمي، فيطابق ما كتبه الآخر)
   if (knowWrites.length || projectWrites.length) {
     const kk = knowledgeKeyOf(vault);
@@ -420,7 +464,7 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
   }
 
   for (const kind of byKind.keys()) {
-    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know', 'task'].includes(kind)) {
+    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know', 'task', 'bridge'].includes(kind)) {
       throw new Error(`نوع سجل غير معروف: ${kind}`);
     }
   }

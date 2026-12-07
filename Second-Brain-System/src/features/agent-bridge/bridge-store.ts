@@ -7,7 +7,8 @@
  *               BK = HKDF-SHA256(KK, 'second-brain/agent-bridge/v1'): مشتقّ من مفتاح المعرفة، فيعمل خادم MCP
  *               بالنسخة المحلية من KK والخزنة مقفلة، ويبقى الجسر مفصولاً تشفيرياً عن المعرفة.
  *               الملف لا يحمل إلا الصيغة والمحتوى المختوم، فلا يُقرأ منه نص ولا اسم وكيل بلا المفتاح.
- *               الجسر محلي في 4.2.0 (لا مزامنة)، ويدخل النسخ الاحتياطية الكاملة مشفّراً.
+ *               الجسر محلي في 4.2.0، ويتزامن بين الأجهزة منذ 4.11.0 (سجلات bridge:، بدمج تلقائي في bridge-merge.ts)،
+ *               ويدخل النسخ الاحتياطية الكاملة مشفّراً.
  * ============================================================================
  */
 
@@ -136,4 +137,32 @@ export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): Bridge
     }
   }
   return data;
+}
+
+// ===================== المزامنة (4.11.0، docs/12 القسم 3.3) =====================
+// سجل المزامنة: bridge:<kind>/<id> ومحتواه JSON منطقي (لا الملف المختوم: الختم عشوائي، فالسجل نفسه
+// على جهازين يعطي البصمة نفسها، ودفعة المزامنة مشفّرة أصلاً بمفتاح الخزنة). المعرّف للوكيل بلا بادئة A-.
+
+/**
+ * Hint بالعربي: التحقق من قيمة سجل جسر وصلت من جهاز آخر.
+ */
+export function validateBridgeValue(kind: BridgeRecordKind, value: unknown): AgentRecord | ThreadRecord | CharterRecord | MessageRecord {
+  return validate(kind, value);
+}
+
+/**
+ * Hint بالعربي: فتح ملف جسر مختوم إلى قيمته المنطقية (لجمع سجلات المزامنة). يرمي إن لم يُفتح.
+ */
+export function openBridgeFile(bk: Buffer, kind: BridgeRecordKind, raw: Buffer): AgentRecord | ThreadRecord | CharterRecord | MessageRecord {
+  const file = JSON.parse(raw.toString('utf8')) as Partial<BridgeFile>;
+  if (file.format !== FILE_FORMAT || file.version !== 1 || !file.sealed) throw new Error('صيغة ملف جسر غير معروفة.');
+  return validate(kind, JSON.parse(openWithKey(file.sealed, bk).toString('utf8')));
+}
+
+/**
+ * Hint بالعربي: حذف سجل جسر (حذف وصل من جهاز آخر). غيابه ليس خطأ.
+ */
+export function removeBridgeRecord(kind: BridgeRecordKind, id: string, dir: string = resolveBridgeDir()): void {
+  const file = fileFor(dir, kind, id);
+  if (fs.existsSync(file)) fs.rmSync(file, { force: true });
 }

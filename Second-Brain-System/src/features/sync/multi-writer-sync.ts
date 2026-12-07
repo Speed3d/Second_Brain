@@ -24,6 +24,8 @@ import { formatTimestampIso, readJsonFileSafe, removePathSync, toSafeFileName, w
 import type { SealedData, VaultSecretItem } from '../../shared/types.ts';
 import { hasMainDataKey, mergeVaultKeys, readVaultFile, vaultKeysOf, type UnlockedVault, type VaultFileV2, type VaultFileV3, type VaultKeysRecord } from '../vault/vault-manager.ts';
 import { hlcCompare, hlcParse, hlcReceive, hlcTick, hlcToString, type HlcStamp } from './hlc.ts';
+import { mergeBridgeValues } from '../agent-bridge/bridge-merge.ts';
+import type { BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
 import { applyRecordWrites, hashContent, isGeneratedProjectDoc, normalizeObsidianFileNames, OBSIDIAN_LOCAL_ONLY, readLocalRecords, recordKind, recordsFromLegacyEntries, type RecordMap, type RecordWrite } from './records.ts';
 import { importLatestSnapshot, packSharedState, readManifest, saveLocalBackup, type SharedEntries } from './snapshot-sync.ts';
 import { readLocalSyncState, readSyncJson, type DeviceInfo, type SyncContext } from './sync-context.ts';
@@ -66,7 +68,8 @@ export const CHANGE_FORMAT = 3;
 // 4.6.0: task:alert و task:pref (التنبيهات وتفضيلات القواعد) وحقل status في المشروع، وكود 4.5.x يرفض الأولين ويُسقط الثالث
 // 4.7.0: task:report (التقارير) يرفضه كود 4.6.x
 // 4.8.0: task:analysis (التحليل الشامل للوكلاء) يرفضه كود 4.7.x
-export const MIN_SYNC_APP_VERSION = '4.8.0';
+// 4.11.0: نوع سجل جديد (bridge: جسر الوكلاء) يرفضه كود 4.10.x، و lastSeen.device يُسقطه تحققه
+export const MIN_SYNC_APP_VERSION = '4.11.0';
 /** ISS-028: حدّ الأمان: حذف هذا العدد أو أكثر دفعة واحدة لا يُنشر ولا يُطبَّق بلا تأكيد القائد */
 export const MASS_DELETE_THRESHOLD = 10;
 /** مجلد فيه هذا العدد أو أكثر اختفى كله دفعة واحدة = حذف جماعي */
@@ -603,6 +606,24 @@ export function mergeIncoming(
         records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
         if (incomingNewer) options.warnings.push(`🔑 تغيّرت كلمة المرور الرئيسية (أو مفتاح الطوارئ) على «${batch.deviceName}». عند قفل الخزنة هنا استخدم كلمة المرور الجديدة.`);
         continue;
+      }
+      if (kind === 'bridge' && incoming && localContent) {
+        // 4.11.0: جسر الوكلاء: دمج تلقائي حتمي (bridge-merge.ts): القراءات تُجمع، والحالة لا تتراجع، و«آخر ظهور» الأحدث.
+        // يُكتب المدموج، والبصمة تبقى بصمة الأحدث: إن اختلف المدموج عنه نشره هذا الجهاز في الدورة التالية (كمفاتيح الخزنة).
+        // إصداران مختلفان للضوابط بالرقم نفسه (null) يكملان إلى مسار التعارض العادي أدناه.
+        const bm = /^bridge:(agent|thread|charter|message)\//.exec(c.key);
+        let mergedValue: unknown = null;
+        try {
+          if (bm) mergedValue = mergeBridgeValues(bm[1] as BridgeRecordKind, JSON.parse(localContent.toString('utf8')), JSON.parse(incoming.toString('utf8')));
+        } catch {
+          mergedValue = null;
+        }
+        if (mergedValue) {
+          const combined = Buffer.from(JSON.stringify(mergedValue), 'utf8');
+          if (!combined.equals(localContent)) writes.set(c.key, combined);
+          records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
+          continue;
+        }
       }
       if (kind === 'secret') {
         // الأسرار: لا فائز تلقائياً. تبقى القيمة المحلية، والأخرى تنتظر قرار القائد
