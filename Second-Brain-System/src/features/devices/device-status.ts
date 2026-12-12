@@ -23,6 +23,7 @@ import type { SealedData } from '../../shared/types.ts';
 import { readDeviceKnowledgeKey } from '../knowledge/knowledge-access.ts';
 import { deriveKnowledgeKey } from '../knowledge/knowledge-store.ts';
 import type { DeviceMetrics } from './device-metrics.ts';
+import type { CommandLogEntry } from './device-commands.ts';
 
 export const DEVICE_STATUS_FORMAT = 'second-brain-device-status';
 const DSK_INFO = Buffer.from('second-brain-device-status-v1', 'utf-8');
@@ -55,6 +56,8 @@ export interface DeviceStatusPayload {
   projectCodeChanges?: Record<string, string>;
   projects?: DeviceProjectStatus[];
   metrics?: DeviceMetrics | null;
+  /** 5.1.0: آخر الأوامر التي نفّذها هذا الجهاز أو رفضها */
+  commandLog?: CommandLogEntry[];
 }
 
 /** الملف كما يُكتب على Drive */
@@ -86,22 +89,29 @@ export function deriveDeviceStatusKey(kk: Buffer): Buffer {
 }
 
 /**
- * Hint بالعربي: مفتاح حالة الأجهزة المتاح الآن: من الخزنة المفتوحة، وإلا من النسخة المحلية لمفتاح المعرفة. null إن لم يوجد.
- *               knowledgeDir للاختبارات فقط.
+ * Hint بالعربي: مفتاح المعرفة المتاح الآن: من الخزنة المفتوحة (مفتاح البيانات الكامل)، وإلا من نسخته المحلية. null إن لم يوجد.
+ *               knowledgeDir للاختبارات ولسياق المزامنة.
  */
-export function resolveDeviceStatusKey(vault: { dataKey: Buffer } | null | undefined, knowledgeDir?: string): Buffer | null {
+export function resolveKnowledgeKeyFor(vault: { dataKey: Buffer } | null | undefined, knowledgeDir?: string): Buffer | null {
   try {
     // مفتاح البيانات الكامل وحده (فتح العائلة بلا مفتاح بيانات ← النسخة المحلية)
-    if (Buffer.isBuffer(vault?.dataKey) && vault.dataKey.length === 32) return deriveDeviceStatusKey(deriveKnowledgeKey(vault.dataKey));
+    if (Buffer.isBuffer(vault?.dataKey) && vault.dataKey.length === 32) return deriveKnowledgeKey(vault.dataKey);
   } catch {
     // ننتقل إلى النسخة المحلية
   }
   try {
-    const kk = knowledgeDir ? readDeviceKnowledgeKey(knowledgeDir) : readDeviceKnowledgeKey();
-    return kk ? deriveDeviceStatusKey(kk) : null;
+    return knowledgeDir ? readDeviceKnowledgeKey(knowledgeDir) : readDeviceKnowledgeKey();
   } catch {
     return null;
   }
+}
+
+/**
+ * Hint بالعربي: مفتاح حالة الأجهزة المتاح الآن: من الخزنة المفتوحة، وإلا من النسخة المحلية لمفتاح المعرفة. null إن لم يوجد.
+ */
+export function resolveDeviceStatusKey(vault: { dataKey: Buffer } | null | undefined, knowledgeDir?: string): Buffer | null {
+  const kk = resolveKnowledgeKeyFor(vault, knowledgeDir);
+  return kk ? deriveDeviceStatusKey(kk) : null;
 }
 
 export function deviceStatusFile(syncRoot: string, deviceId: string): string {

@@ -1587,7 +1587,7 @@
       return;
     }
     if (!devicesUi.view && window.SBDevicesView) {
-      devicesUi.view = window.SBDevicesView.create($('#devicesBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr });
+      devicesUi.view = window.SBDevicesView.create($('#devicesBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr, askPassword: openSettingsAuth });
     }
     if (!devicesUi.view) return;
     try {

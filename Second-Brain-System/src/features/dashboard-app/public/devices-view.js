@@ -5,8 +5,10 @@
  *   - تحتها: جدول «المشاريع × الأجهزة» (✓ موجود، ✗ غير موجود، ؟ لا نعرف)، ومخطط تقريبي يربط كل مشروع بأجهزته.
  *   - الضغط على جهاز يفتح صفحته: المعالج والذاكرة والتخزين والكرت، و Second Brain، و Ollama ونماذجه، والصوت، ومشاريعه.
  *   - «📏 قِس الآن» يقيس هذا الجهاز فوراً بدل انتظار الدقيقتين.
+ *   - 5.1.0: «✅ اعتمد هذا الجهاز» (بكلمة المرور الرئيسية)، وشارة «🔏 معتمد» على كل بطاقة، وفي صفحة جهاز آخر
+ *     أوامر موقّعة («📏 قِس الآن» و«🔄 زامن الآن») و«🚫 ألغِ اعتماده»، وسجل آخر أوامره.
  *   كل نص عبر textContent، والمخطط بـ createElementNS، فلا innerHTML.
- *   h: { el, api, button, toast, busy, formatDate }
+ *   h: { el, api, button, toast, busy, formatDate, askPassword }
  * ============================================================================ */
 'use strict';
 
@@ -29,6 +31,7 @@
     const el = h.el;
     const st = { data: null, openId: null };
     const note = el('p', { className: 'small muted' });
+    const enrollBox = el('div', { className: 'card', attrs: { hidden: '' } });
     const cards = el('div', { className: 'device-grid' });
     const detail = el('div', { className: 'stack' });
     const matrixCard = el('div', { className: 'card' });
@@ -42,10 +45,33 @@
     root.replaceChildren(
       el('div', { className: 'row', children: [el('p', { className: 'small muted', text: 'كل جهاز ينشر حالته المشفّرة على Drive كل دقيقتين. «يعمل» = ظهر خلال آخر 6 دقائق.' }), measure] }),
       note,
+      enrollBox,
       cards,
       detail,
       matrixCard
     );
+
+    /** طلب يحتاج كلمة المرور الرئيسية: إن انتهت صلاحيتها تُطلب، ثم يضغط القائد الزر ثانية */
+    async function withPassword(btn, path, body) {
+      btn.disabled = true;
+      try {
+        const r = await h.api(path, body);
+        h.toast(r.messageAr, 'ok', 9000);
+        render(r);
+      } catch (err) {
+        if (err.data && err.data.needsSettingsAuth) {
+          h.toast('🔐 أدخل كلمة المرور الرئيسية، ثم اضغط الزر مرة أخرى.', 'ok', 9000);
+          h.askPassword();
+        } else h.toast('❌ ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function trustBadge(d) {
+      if (d.trusted) return el('span', { className: 'badge ok', text: '🔏 معتمد', attrs: { title: 'بصمة المفتاح ' + (d.keyFingerprint || '') } });
+      return el('span', { className: 'badge warn', text: d.revokedAt ? '🚫 أُلغي اعتماده' : 'غير معتمد' });
+    }
 
     function statusBadge(d) {
       if (d.isThisDevice) return el('span', { className: 'badge ok', text: '📍 هذا الجهاز' });
@@ -68,6 +94,7 @@
         attrs: { type: 'button', 'aria-expanded': st.openId === d.deviceId ? 'true' : 'false' },
         children: [
           el('div', { className: 'row', children: [el('strong', { text: d.deviceName }), statusBadge(d)] }),
+          el('div', { children: [trustBadge(d)] }),
           el('p', { className: 'small muted', text: [PLATFORM_AR[d.platform] || d.platform || '', d.appVersion ? 'الإصدار ' + d.appVersion : ''].filter(Boolean).join(' · ') || '—' }),
           el('p', { className: 'small', text: summaryLine(d) }),
           el('p', { className: 'small muted', text: d.isThisDevice ? 'يعمل الآن' : 'آخر ظهور ' + (d.lastSeenAt ? h.formatDate(d.lastSeenAt) : '—') }),
@@ -134,6 +161,42 @@
           ['تعارضات مفتوحة', typeof d.openConflicts === 'number' ? String(d.openConflicts) : '—'],
         ])
       );
+      box.appendChild(el('h3', { text: '🔏 الاعتماد والأوامر' }));
+      box.appendChild(
+        kv([
+          ['الحالة', d.trusted ? '🔏 معتمد' : d.revokedAt ? '🚫 أُلغي اعتماده ' + h.formatDate(d.revokedAt) : 'غير معتمد: يُعتمد من عليه هو («✅ اعتمد هذا الجهاز»)'],
+          ['بصمة المفتاح', d.keyFingerprint || '—'],
+        ])
+      );
+      if (!d.isThisDevice && d.trusted) {
+        const actions = el('div', { className: 'row' });
+        if (st.data && st.data.thisDeviceCanSign) {
+          [['measure', '📏 قِس الآن'], ['sync', '🔄 زامن الآن']].forEach(([type, label]) =>
+            actions.appendChild(
+              h.button(label + ' (عن بُعد)', 'btn-ghost btn-sm', (e) =>
+                h.busy(e.currentTarget, async () => h.toast((await h.api('/api/devices/command', { to: d.deviceId, type: type })).messageAr, 'ok', 9000))
+              )
+            )
+          );
+        } else actions.appendChild(el('span', { className: 'small muted', text: 'اعتمد هذا الجهاز أولاً لترسل منه أوامر موقّعة.' }));
+        actions.appendChild(
+          h.button('🚫 ألغِ اعتماده', 'btn-ghost btn-sm', (e) => {
+            if (!window.confirm('إلغاء اعتماد «' + d.deviceName + '»؟ لن تُقبل أوامره ولا قناة جسره بعد الآن، ولإعادته يُعتمد من عليه من جديد.')) return;
+            withPassword(e.currentTarget, '/api/devices/revoke', { trustId: d.trustId });
+          })
+        );
+        box.appendChild(actions);
+      }
+      const log = d.commandLog || [];
+      if (log.length) {
+        box.appendChild(el('p', { className: 'small muted', text: 'آخر الأوامر التي وصلته:' }));
+        box.appendChild(
+          el('ul', {
+            className: 'plain-list',
+            children: log.slice(0, 5).map((c) => el('li', { text: h.formatDate(c.at) + ' · من «' + (c.fromName || c.from) + '» · ' + c.messageAr })),
+          })
+        );
+      }
       box.appendChild(el('h3', { text: 'مشاريعه' }));
       const projects = d.projects || [];
       box.appendChild(
@@ -204,6 +267,22 @@
       st.data = data;
       note.textContent = data.problemAr || '';
       note.hidden = !data.problemAr;
+      const self = data.devices.find((d) => d.isThisDevice);
+      const needEnroll = data.syncReady && !data.thisDeviceCanSign;
+      enrollBox.hidden = !needEnroll;
+      if (needEnroll) {
+        const enroll = h.button('✅ اعتمد هذا الجهاز', 'btn-primary btn-sm', (e) => withPassword(e.currentTarget, '/api/devices/enroll', {}));
+        enrollBox.replaceChildren(
+          el('h2', { text: '🔏 هذا الجهاز غير معتمد بعد' }),
+          el('p', {
+            className: 'small',
+            text:
+              (self && self.revokedAt ? 'أُلغي اعتماده سابقاً. ' : '') +
+              'الاعتماد يولّد لهذا الجهاز مفتاحاً خاصاً في مخزن مفاتيح النظام، ويضيفه إلى أجهزتك الموثوقة بكلمة المرور الرئيسية. فيرسل أوامر موقّعة ويستقبلها، وتصل جولات الوكلاء منه وإليه والخزنة مقفلة.',
+          }),
+          enroll
+        );
+      }
       cards.replaceChildren(...data.devices.map(card));
       const open = data.devices.find((d) => d.deviceId === st.openId);
       detail.replaceChildren(...(open ? [devicePage(open)] : []));

@@ -64,6 +64,7 @@ import { runAntigravityProviderTests } from './49-antigravity-provider.test.ts';
 import { runOllamaAgentLaunchTests } from './50-ollama-agent-launch.test.ts';
 import { runBridgeSyncTests } from './51-bridge-sync.test.ts';
 import { runDevicesTests } from './52-devices.test.ts';
+import { runDeviceTrustTests } from './53-device-trust.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -334,6 +335,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '52. اختبارات مركز الأجهزة (المقاييس بسكربت nvidia-smi وهمي وخادم Ollama وهمي، وملف الحالة المختوم بلا نص مكشوف وإشارة الحياة بلا مفتاح، ومفتاحه من الخزنة أو النسخة المحلية، والبطاقات وجدول المشاريع × الأجهزة، وملكية الوثائق المولّدة، والمسارات للقائد)',
       file: 'tests/52-devices.test.ts',
       runner: runDevicesTests,
+    },
+    {
+      name: '53. اختبارات اعتماد الأجهزة والأوامر الموقّعة وقناة الجسر (مخزن المفاتيح و DPAPI، والتوقيع، والاعتماد بكلمة المرور وتزامنه، والأوامر تُنفّذ مرة وتُرفض المكررة والمنتهية والمزوّرة والملغاة، والجسر والخزنة مقفلة)',
+      file: 'tests/53-device-trust.test.ts',
+      runner: runDeviceTrustTests,
     },
   ];
 

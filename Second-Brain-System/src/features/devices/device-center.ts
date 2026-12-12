@@ -12,6 +12,8 @@
 
 import type { DeviceMetrics } from './device-metrics.ts';
 import type { DeviceProjectStatus, DeviceStatusPayload, DeviceStatusRead } from './device-status.ts';
+import type { CommandLogEntry } from './device-commands.ts';
+import { activeTrustFor, type TrustRecord } from './device-trust.ts';
 
 /** المدة التي يُعدّ بعدها الجهاز مطفأً */
 export const ONLINE_WINDOW_MS = 6 * 60 * 1000;
@@ -35,6 +37,13 @@ export interface DeviceCard {
   lastPublishAt?: string;
   metrics?: DeviceMetrics | null;
   projects?: DeviceProjectStatus[];
+  /** 5.1.0: معتمد الآن (سجل غير ملغى)، ومعرّف سجله وبصمة مفتاحه */
+  trusted: boolean;
+  trustId?: string;
+  keyFingerprint?: string;
+  /** أُلغي اعتماده (ولا سجل فعّال بعده) */
+  revokedAt?: string;
+  commandLog?: CommandLogEntry[];
 }
 
 /** صف في جدول المشاريع × الأجهزة: لكل جهاز true أو false أو null (لا نعرف) */
@@ -70,20 +79,29 @@ function cardFrom(d: DeviceStatusRead, thisDeviceId: string, now: number): Devic
     lastPublishAt: s.lastPublishAt,
     metrics: detail === 'full' ? (s.metrics ?? null) : undefined,
     projects: Array.isArray(s.projects) ? s.projects : undefined,
+    trusted: false,
+    commandLog: Array.isArray(s.commandLog) ? s.commandLog.slice(0, 10) : undefined,
   };
+}
+
+function withTrust(card: DeviceCard, trust: TrustRecord[]): DeviceCard {
+  const active = activeTrustFor(trust, card.deviceId);
+  if (active) return { ...card, trusted: true, trustId: active.id, keyFingerprint: active.keyFingerprint };
+  const revoked = trust.filter((r) => r.deviceId === card.deviceId && r.revokedAt).pop();
+  return { ...card, trusted: false, revokedAt: revoked?.revokedAt };
 }
 
 /**
  * Hint بالعربي: دالة بناء مركز الأجهزة. reads من مجلد المزامنة (قد يكون فارغاً إن كانت المزامنة مطفأة)،
  *               وself حالة هذا الجهاز الحية. يُستبعد قفل الأجهزة القديمة (second-brain-2-multi-writer).
  */
-export function buildDeviceCenter(reads: DeviceStatusRead[], self: DeviceStatusPayload, now: number = Date.now(), legacyLockId: string = 'second-brain-2-multi-writer'): DeviceCenterView {
+export function buildDeviceCenter(reads: DeviceStatusRead[], self: DeviceStatusPayload, now: number = Date.now(), legacyLockId: string = 'second-brain-2-multi-writer', trust: TrustRecord[] = []): DeviceCenterView {
   const devices: DeviceCard[] = [];
   const selfCard = cardFrom({ deviceId: self.deviceId, lastSeenAt: self.lastSeenAt, syncFormat: self.syncFormat, source: 'sealed', status: self }, self.deviceId, now);
-  devices.push({ ...selfCard, online: true });
+  devices.push(withTrust({ ...selfCard, online: true }, trust));
   for (const d of reads) {
     if (d.deviceId === self.deviceId || d.deviceId === legacyLockId) continue;
-    devices.push(cardFrom(d, self.deviceId, now));
+    devices.push(withTrust(cardFrom(d, self.deviceId, now), trust));
   }
   // هذا الجهاز أولاً، ثم العاملة، ثم الأحدث ظهوراً
   devices.sort((a, b) => Number(b.isThisDevice) - Number(a.isThisDevice) || Number(b.online) - Number(a.online) || String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));

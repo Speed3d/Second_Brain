@@ -23,7 +23,9 @@ import type { UnlockedVault } from '../vault/vault-manager.ts';
 import { LEGACY_LOCK_DEVICE_ID, lockLegacyClients, resolveConflict, resolveHeldDeletes, restoreFromTrash, runSyncCycle, type SyncCycleResult } from './multi-writer-sync.ts';
 import { recordKind } from './records.ts';
 import { buildSyncContext, describeSyncIoError, readDeviceInfo, readSyncSettings, type SyncContext } from './sync-context.ts';
-import { getLatestDeviceMetrics } from '../devices/device-metrics.ts';
+import { getLatestDeviceMetrics, measureNow } from '../devices/device-metrics.ts';
+import { commandLogOf, processCommandsFor, readTrust, runBridgeLive, thisDeviceSigner } from '../devices/device-service.ts';
+import type { CommandLogEntry } from '../devices/device-commands.ts';
 import { buildDeviceCenter, type DeviceCenterView } from '../devices/device-center.ts';
 import { readDeviceStatuses, resolveDeviceStatusKey, writeDeviceStatus, type DeviceProjectStatus, type DeviceStatusPayload, type DeviceStatusRead } from '../devices/device-status.ts';
 import { countConflicts, countHeldIncoming, countTrash, listConflicts, listTrash, readHeldIncoming, readSyncIndex, removeTrashEntry, syncDataDir, type ConflictEntry } from './sync-store.ts';
@@ -177,6 +179,7 @@ export function buildDevicePayload(ctx: SyncContext, vault: { dataKey: Buffer } 
     projectCodeChanges: markers,
     projects: listDeviceProjects(markers),
     metrics: getLatestDeviceMetrics(),
+    commandLog: commandLogOf(ctx),
   };
   return payload;
 }
@@ -190,14 +193,45 @@ export function writeDeviceStatusFile(ctx: SyncContext, vault: { dataKey: Buffer
 }
 
 /**
+ * Hint بالعربي: دالة معالجة الأوامر الموقّعة الموجّهة لهذا الجهاز (كل 30 ثانية من الخادم). لا ترمي.
+ *               «قِس الآن» يعمل دائماً، و«زامن الآن» يحتاج الخزنة مفتوحة هنا. وبعد أي أمر تُكتب الحالة فوراً (فيرى المرسِل النتيجة).
+ */
+export async function processDeviceCommandsNow(vault: UnlockedVault | null): Promise<CommandLogEntry[]> {
+  try {
+    const ctx = buildSyncContext();
+    if (!ctx || describeRestartRequired()) return [];
+    const done = await processCommandsFor(ctx, vault, {
+      measure: async () => {
+        await measureNow();
+        return { ok: true, messageAr: '📏 قيس الجهاز وكُتبت حالته.' };
+      },
+      sync: async () => {
+        if (!vault) return { ok: false, messageAr: '🔒 الخزنة مقفلة على هذا الجهاز: لا مزامنة بلا فتحها (كُتبت حالته فقط).' };
+        syncTick(vault);
+        return { ok: true, messageAr: '🔄 زُومن الجهاز.' };
+      },
+    });
+    if (done.length) {
+      for (const d of done) logSystemInfo('Devices', `أمر «${d.type}» من «${d.fromName ?? d.from}»: ${d.messageAr}`);
+      writeDeviceStatusFile(ctx, vault);
+    }
+    return done;
+  } catch (err) {
+    logSystemInfo('Devices', `تعذّرت معالجة الأوامر: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+/**
  * Hint بالعربي: دالة مركز الأجهزة: هذا الجهاز حياً، والأجهزة الأخرى من ملفات حالتها (إن كانت المزامنة جاهزة).
  *               والمزامنة مطفأة: هذا الجهاز وحده، مع سبب ذلك.
  */
-export function getDeviceCenter(vault: { dataKey: Buffer } | null): DeviceCenterView & { syncReady: boolean; problemAr?: string } {
+export function getDeviceCenter(vault: { dataKey: Buffer } | null): DeviceCenterView & { syncReady: boolean; thisDeviceCanSign: boolean; problemAr?: string } {
   const ctx = buildSyncContext();
   if (ctx && fs.existsSync(ctx.syncRoot)) {
-    const view = buildDeviceCenter(readDeviceStatuses(ctx.syncRoot, deviceStatusKeyFor(ctx, vault)), buildDevicePayload(ctx, vault));
-    return { ...view, syncReady: true };
+    const trust = readTrust(ctx);
+    const view = buildDeviceCenter(readDeviceStatuses(ctx.syncRoot, deviceStatusKeyFor(ctx, vault)), buildDevicePayload(ctx, vault), Date.now(), undefined, trust);
+    return { ...view, syncReady: true, thisDeviceCanSign: Boolean(thisDeviceSigner(ctx, trust)) };
   }
   const dataDir = path.join(loadSystemConfig().paths.rootDir, 'Second-Brain-System', 'data');
   const device = readDeviceInfo(dataDir) ?? { deviceId: 'this-device', deviceName: os.hostname(), platform: process.platform };
@@ -213,7 +247,7 @@ export function getDeviceCenter(vault: { dataKey: Buffer } | null): DeviceCenter
     projects: listDeviceProjects(markers),
     metrics: getLatestDeviceMetrics(),
   };
-  return { ...buildDeviceCenter([], self), syncReady: false, problemAr: getSyncStatus(vault).problemAr ?? 'المزامنة غير جاهزة: الأجهزة الأخرى لا تظهر هنا.' };
+  return { ...buildDeviceCenter([], self), syncReady: false, thisDeviceCanSign: false, problemAr: getSyncStatus(vault).problemAr ?? 'المزامنة غير جاهزة: الأجهزة الأخرى لا تظهر هنا.' };
 }
 
 /**
@@ -287,6 +321,10 @@ export function syncTick(activeVault: UnlockedVault | null): void {
       lockLegacyClients(ctx);
     }
     writeDeviceStatusFile(ctx, activeVault);
+    // 5.1.0: قناة الجسر (تعمل والخزنة مقفلة بالنسخة المحلية لمفتاح المعرفة)
+    const live = runBridgeLive(ctx, activeVault);
+    if (live.applied?.written) logSystemInfo('Devices', `قناة الجسر: دُمج ${live.applied.written} سجلاً من ${live.applied.devices} جهاز.`);
+    if (live.applied?.rejected.length) logSystemInfo('Devices', `قناة الجسر رفضت: ${live.applied.rejected.join('، ').slice(0, 300)}`);
   } catch (err) {
     const reasonAr = describeSyncIoError(err);
     logSystemInfo('Sync', `المزامنة الدورية: ${reasonAr}`);

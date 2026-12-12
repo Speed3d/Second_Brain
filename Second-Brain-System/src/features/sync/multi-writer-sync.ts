@@ -24,6 +24,7 @@ import { formatTimestampIso, readJsonFileSafe, removePathSync, toSafeFileName, w
 import type { SealedData, VaultSecretItem } from '../../shared/types.ts';
 import { hasMainDataKey, mergeVaultKeys, readVaultFile, vaultKeysOf, type UnlockedVault, type VaultFileV2, type VaultFileV3, type VaultKeysRecord } from '../vault/vault-manager.ts';
 import { hlcCompare, hlcParse, hlcReceive, hlcTick, hlcToString, type HlcStamp } from './hlc.ts';
+import { mergeTrust, validateTrustValue, type TrustRecord } from '../devices/device-trust.ts';
 import { mergeBridgeValues } from '../agent-bridge/bridge-merge.ts';
 import type { BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
 import { applyRecordWrites, hashContent, isGeneratedProjectDoc, normalizeObsidianFileNames, OBSIDIAN_LOCAL_ONLY, readLocalRecords, recordKind, recordsFromLegacyEntries, type RecordMap, type RecordWrite } from './records.ts';
@@ -69,7 +70,8 @@ export const CHANGE_FORMAT = 3;
 // 4.7.0: task:report (التقارير) يرفضه كود 4.6.x
 // 4.8.0: task:analysis (التحليل الشامل للوكلاء) يرفضه كود 4.7.x
 // 4.11.0: نوع سجل جديد (bridge: جسر الوكلاء) يرفضه كود 4.10.x، و lastSeen.device يُسقطه تحققه
-export const MIN_SYNC_APP_VERSION = '4.11.0';
+// 5.1.0: نوع سجل جديد (device: الأجهزة الموثوقة) يرفضه كود 5.0.x
+export const MIN_SYNC_APP_VERSION = '5.1.0';
 /** ISS-028: حدّ الأمان: حذف هذا العدد أو أكثر دفعة واحدة لا يُنشر ولا يُطبَّق بلا تأكيد القائد */
 export const MASS_DELETE_THRESHOLD = 10;
 /** مجلد فيه هذا العدد أو أكثر اختفى كله دفعة واحدة = حذف جماعي */
@@ -606,6 +608,21 @@ export function mergeIncoming(
         records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
         if (incomingNewer) options.warnings.push(`🔑 تغيّرت كلمة المرور الرئيسية (أو مفتاح الطوارئ) على «${batch.deviceName}». عند قفل الخزنة هنا استخدم كلمة المرور الجديدة.`);
         continue;
+      }
+      if (kind === 'device' && incoming && localContent) {
+        // 5.1.0: جهاز موثوق: دمج حتمي (الإلغاء يبقى). مفتاحان مختلفان للمعرّف نفسه (عبث) يكملان إلى التعارض العادي
+        let mergedTrust: TrustRecord | null = null;
+        try {
+          mergedTrust = mergeTrust(validateTrustValue(JSON.parse(localContent.toString('utf8'))), validateTrustValue(JSON.parse(incoming.toString('utf8'))));
+        } catch {
+          mergedTrust = null;
+        }
+        if (mergedTrust) {
+          const combined = Buffer.from(JSON.stringify(mergedTrust), 'utf8');
+          if (!combined.equals(localContent)) writes.set(c.key, combined);
+          records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
+          continue;
+        }
       }
       if (kind === 'bridge' && incoming && localContent) {
         // 4.11.0: جسر الوكلاء: دمج تلقائي حتمي (bridge-merge.ts): القراءات تُجمع، والحالة لا تتراجع، و«آخر ظهور» الأحدث.

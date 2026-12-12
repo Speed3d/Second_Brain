@@ -106,7 +106,7 @@ export async function runBridgeSyncTests(): Promise<string[]> {
   passedChecks.push('اختبار الدمج التلقائي (متماثل، والقراءات تُجمع بالأقدم، والحالة لا تتراجع والنص المجمّد يبقى، وأول قرار للقائد يبقى، والتوصية لا تضيع، والوكيل من الأحدث تعديلاً و«آخر ظهور» الأحدث، والضوابط المختلفة تعارض حقيقي) بنجاح.');
 
   // 2. ثلاثة أجهزة
-  assert.equal(MIN_SYNC_APP_VERSION, '4.11.0', 'الحد الأدنى 4.11.0: نوع bridge: يرفضه كود 4.10.x');
+  assert.ok(MIN_SYNC_APP_VERSION >= '4.11.0', 'الحد الأدنى 4.11.0 على الأقل: نوع bridge: يرفضه كود 4.10.x');
   const base = path.join(loadSystemConfig().paths.rootDir, 'bridge-sync-sim');
   fs.rmSync(base, { recursive: true, force: true });
   try {

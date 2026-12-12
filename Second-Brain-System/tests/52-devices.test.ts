@@ -171,7 +171,7 @@ export async function runDevicesTests(): Promise<string[]> {
 
     // ===================== 7. المسارات للقائد وحده =====================
     const routes = getDeviceRoutes();
-    assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`), ['GET /api/devices', 'POST /api/devices/measure']);
+    assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).slice(0, 2), ['GET /api/devices', 'POST /api/devices/measure'], 'ومسارات 5.1.0 بعدها (tests/53)');
     assert.ok(routes.every((r) => r.requiresSession && r.commanderOnly), 'كلها بجلسة القائد');
     // ISS-070: المخطط يُرسم من اليسار (start/end في SVG منطقية، والصفحة RTL)
     const css = fs.readFileSync(path.join(getSystemRootDir(), 'src', 'features', 'dashboard-app', 'public', 'styles.css'), 'utf-8');

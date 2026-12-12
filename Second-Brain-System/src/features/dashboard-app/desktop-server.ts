@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { loadSystemConfig, loadSystemConfigWithWarnings } from '../../core/config-manager.ts';
 import { startProjectWatcher } from '../project-indexer/project-watcher.ts';
 import { detectTtsEngine, warmUpVoice } from '../voice/tts-service.ts';
-import { refreshDeviceStatusNow, syncTick } from '../sync/sync-service.ts';
+import { processDeviceCommandsNow, refreshDeviceStatusNow, syncTick } from '../sync/sync-service.ts';
 import { startDeviceMetricsCollector } from '../devices/device-metrics.ts';
 import { getDeviceRoutes } from './routes/device-routes.ts';
 import { installConsoleRedaction, logSystemError, logSystemInfo, rotateLogIfLarge } from '../../core/logger.ts';
@@ -247,6 +247,8 @@ if (process.argv[1] && process.argv[1].endsWith('desktop-server.ts')) {
         },
         () => refreshDeviceStatusNow(peekActiveVault())
       );
+      // 5.1.0: الأوامر الموقّعة الموجّهة لهذا الجهاز (كل 30 ثانية، وتعمل والخزنة مقفلة)
+      setInterval(() => void processDeviceCommandsNow(peekActiveVault()), 30 * 1000).unref();
       console.log('');
     })
     .catch((err) => {

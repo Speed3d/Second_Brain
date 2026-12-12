@@ -20,6 +20,8 @@
  *                 كالمعرفة، ويُختم محلياً بمفتاح المهام (TK مشتق من مفتاح المعرفة).
  *               - bridge:agent/<id> و bridge:thread/<id> و bridge:charter/<id> و bridge:message/<id>: جسر الوكلاء (4.11.0).
  *                 المحتوى منطقي (JSON) ويُختم محلياً بمفتاح الجسر (BK)، وتعديلان متزامنان يُدمجان تلقائياً (bridge-merge.ts).
+ *               - device:trust/<id>: جهاز موثوق ومفتاحه العام (5.1.0). نص على الجهاز (مفاتيح عامة فقط، تُقرأ والخزنة مقفلة)،
+ *                 وسلامته من دفعات المزامنة المشفّرة بمفتاح البيانات. والإلغاء يبقى عند الدمج (device-trust.ts).
  *               كل سجل محتواه بايتات، وبصمته SHA-256. التطبيق على الجهاز يتم كمعاملة: إن فشل أي سجل
  *               تُعاد السجلات التي تغيّرت إلى ما كانت عليه.
  * ============================================================================
@@ -43,6 +45,7 @@ import { deriveTaskKey, listTaskFiles, openTaskRecord, removeTaskRecord, validat
 import { listBlobFiles, removeBlob, writeSealedBlob } from '../inbox/inbox-blobs.ts';
 import { deriveBridgeKey, listBridgeFiles, openBridgeFile, readBridge, removeBridgeRecord, validateBridgeValue, writeBridgeRecord, type BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
 import { writeOllamaLaunchConfig } from '../agent-bridge/ollama-launch.ts';
+import { listTrust, removeTrust, trustDir, validateTrustValue, writeTrust } from '../devices/device-trust.ts';
 import type { WatchedProjectConfig } from '../../shared/types.ts';
 
 /** ملفات Obsidian الخاصة بواجهة كل جهاز (لا تُزامَن) */
@@ -159,6 +162,8 @@ export function readLocalRecords(ctx: SyncContext, vault: UnlockedVault): Record
     map.set('vaultkeys:main', json(vaultKeysOf(readVaultFile(ctx.vaultFile))));
   }
   if (fs.existsSync(ctx.brandingPath)) map.set('branding:main', fs.readFileSync(ctx.brandingPath));
+  // 5.1.0: الأجهزة الموثوقة (مفاتيح عامة)
+  for (const t of listTrust(trustDir(ctx.dataDir))) map.set(`device:trust/${t.id}`, json(t));
   for (const entry of readJsonFileSafe<SharedAIMemoryEntry[]>(memoryFile(ctx), [])) {
     if (entry && typeof entry.id === 'string' && entry.id) map.set(`memory:${entry.id}`, json(entry));
   }
@@ -453,6 +458,19 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     }
   }
 
+  // 5.1.0: الأجهزة الموثوقة: يُتحقق من كل سجل (المفتاح وبصمته ومعرّفه) قبل الكتابة
+  for (const w of byKind.get('device') ?? []) {
+    const m = /^trust\/(.+)$/.exec(recordId(w.key));
+    if (!m) throw new Error(`مفتاح جهاز غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
+    if (w.content === null) {
+      removeTrust(trustDir(ctx.dataDir), m[1]);
+      continue;
+    }
+    const value = validateTrustValue(JSON.parse(w.content.toString('utf8')) as unknown);
+    if (value.id !== m[1]) throw new Error('سجل جهاز موثوق لا يطابق معرّفه في سجل المزامنة.');
+    writeTrust(trustDir(ctx.dataDir), value);
+  }
+
   // 4.0.3: معرفة أو مشاريع وصلت من جهاز آخر ← تحديث التصدير إلى Obsidian هنا (المحتوى حتمي، فيطابق ما كتبه الآخر)
   if (knowWrites.length || projectWrites.length) {
     const kk = knowledgeKeyOf(vault);
@@ -464,7 +482,7 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
   }
 
   for (const kind of byKind.keys()) {
-    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know', 'task', 'bridge'].includes(kind)) {
+    if (!['secret', 'vaultkeys', 'branding', 'memory', 'project', 'conv', 'flog', 'obs', 'know', 'task', 'bridge', 'device'].includes(kind)) {
       throw new Error(`نوع سجل غير معروف: ${kind}`);
     }
   }
