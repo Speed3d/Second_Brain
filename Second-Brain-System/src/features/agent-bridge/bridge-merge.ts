@@ -76,6 +76,13 @@ export function mergeAgents(a: AgentRecord, b: AgentRecord): AgentRecord {
 export function mergeBridgeValues(kind: BridgeRecordKind, a: BridgeValue, b: BridgeValue): BridgeValue | null {
   if (kind === 'message') return mergeMessages(a as MessageRecord, b as MessageRecord);
   if (kind === 'agent') return mergeAgents(a as AgentRecord, b as AgentRecord);
-  if (kind === 'thread') return newerBy(a as ThreadRecord, b as ThreadRecord);
+  // 5.3.0: الحذف يبقى (حتى لو عُدّل الخيط على جهاز آخر قبل أن يصله الحذف)
+  if (kind === 'thread') {
+    const ta = a as ThreadRecord;
+    const tb = b as ThreadRecord;
+    if (ta.status === 'deleted' && tb.status !== 'deleted') return ta;
+    if (tb.status === 'deleted' && ta.status !== 'deleted') return tb;
+    return newerBy(ta, tb);
+  }
   return JSON.stringify(a) === JSON.stringify(b) ? a : null;
 }

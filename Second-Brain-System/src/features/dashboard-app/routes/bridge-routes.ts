@@ -28,6 +28,7 @@ import {
   adoptLastSeenClient,
   approveMessage,
   createThread,
+  deleteThread,
   currentCharter,
   returnMessage,
   saveAgent,
@@ -53,6 +54,8 @@ import {
 import { ollamaLaunchInfo, writeOllamaLaunchConfig } from '../../agent-bridge/ollama-launch.ts';
 import { AR_COUNT, countAr } from '../../../shared/arabic-count.ts';
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
+import { syncTick } from '../../sync/sync-service.ts';
+import { assertSettingsAuth } from './state-routes.ts';
 
 function bkOf(session: RouteContext['session']): Buffer {
   return deriveBridgeKey(deriveKnowledgeKey(session!.vault.dataKey));
@@ -149,15 +152,17 @@ export function getBridgeRoutes(): RouteDefinition[] {
       handler: ({ res, session }) => {
         const data = readBridge(bkOf(session));
         const projects = projectsMap();
+        // 5.3.0: الخيط المحذوف يختفي بجولاته من كل مكان (ومنها «بانتظار قرارك»)
+        const alive = (threadId: string) => data.threads.get(threadId)?.status !== 'deleted';
         const queue = [...data.messages.values()]
-          .filter((m) => m.status === 'pending' || m.status === 'awaiting_endorsement')
+          .filter((m) => (m.status === 'pending' || m.status === 'awaiting_endorsement') && alive(m.threadId))
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
           .map((m) => messageView(data, m));
         // كل ما في القائمة ينتظر قرار القائد (وما ينتظر توصية المشرف يعتمده إن شاء بلا انتظارها)
         const pending = queue.length;
         sendJson(res, 200, {
           agents: [...data.agents.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(agentView),
-          threads: [...data.threads.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((t) => threadView(data, t, projects)),
+          threads: [...data.threads.values()].filter((t) => t.status !== 'deleted').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((t) => threadView(data, t, projects)),
           queue,
           pendingCount: pending,
           summaryAr: pending ? `⏳ بانتظار موافقتك: ${countAr(pending, AR_COUNT.round)}.` : '✅ لا شيء ينتظر موافقتك.',
@@ -176,7 +181,7 @@ export function getBridgeRoutes(): RouteDefinition[] {
         const id = threadIdOf(query.get('id'));
         const data = readBridge(bkOf(session));
         const t = data.threads.get(id);
-        if (!t) throw new HttpError(404, 'الخيط غير موجود.');
+        if (!t || t.status === 'deleted') throw new HttpError(404, 'الخيط غير موجود.');
         sendJson(res, 200, {
           thread: threadView(data, t, projectsMap()),
           charters: [...data.charters.values()].filter((c) => c.threadId === id).sort((a, b) => b.version - a.version),
@@ -223,6 +228,18 @@ export function getBridgeRoutes(): RouteDefinition[] {
         if (body.projectId !== undefined) throw new HttpError(400, 'مشروع الخيط لا يتغيّر.');
         const t = run(() => updateThread(bkOf(session), id, { title: body.title, lead: body.lead, supervisor: body.supervisor === '' ? null : body.supervisor, executors: body.executors, status: body.status }));
         sendJson(res, 200, { ok: true, thread: t, messageAr: '✅ حُفظ الخيط.' });
+      },
+    },
+    {
+      // 5.3.0: «🗑️ حذف الخيط» (بكلمة المرور الرئيسية): يختفي بجولاته من كل الأجهزة
+      method: 'POST',
+      path: '/api/bridge/threads/delete',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        assertSettingsAuth(session);
+        const t = run(() => deleteThread(bkOf(session), threadIdOf(body.id)));
+        syncTick(session!.vault);
+        sendJson(res, 200, { ok: true, messageAr: `🗑️ حُذف الخيط «${t.title}» بجولاته، ويختفي من أجهزتك مع المزامنة التالية.` });
       },
     },
     {

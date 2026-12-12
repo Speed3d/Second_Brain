@@ -368,14 +368,15 @@ export function buildMcpTools(): ToolDefinition[] {
     {
       name: 'second_brain_bridge_submit',
       title: 'إرسال جولة عبر جسر الوكلاء',
-      description: 'يرسل جولة (خطة، أو ضوابط، أو تقرير تنفيذ، أو مراجعة، أو سؤال، أو جواب) في خيط لك فيه مستوى. لا تصل إلى أحد قبل أن يعتمدها القائد (وفي النمط ب تمرّ أولاً على المشرف). المستلمون افتراضياً حسب المستويات. في التقرير اذكر الفرع والإيداعات في refs. لا تضع أسراراً (تُحذف تلقائياً).',
+      description: 'يرسل جولة (خطة، أو ضوابط، أو تقرير تنفيذ، أو مراجعة، أو سؤال، أو جواب). **أبسط طريقة: بلا threadId** مع projectId و to (معرّف أي وكيل مسجّل)، فتذهب في خيط المشروع المباشر (يُنشأ ويُضاف إليه المستلم تلقائياً). أو في خيط لك فيه مستوى بـ threadId. **السؤال والجواب والتقرير تصل مباشرة**، والخطة والضوابط والمراجعة تنتظر اعتماد القائد (وفي النمط ب تمرّ جولة المنفّذ على المشرف). في التقرير اذكر الفرع والإيداعات في refs. لا تضع أسراراً (تُحذف تلقائياً).',
       inputSchema: {
         type: 'object',
         properties: {
-          threadId: { type: 'string' },
+          threadId: { type: 'string', description: 'اختياري: بلا خيط تُرسل مباشرة في خيط المشروع (مع projectId و to)' },
+          projectId: { type: 'string', description: 'المشروع، حين لا تحدّد threadId' },
           type: { type: 'string', enum: MESSAGE_TYPES.filter((t) => t !== 'directive') },
           body: { type: 'string', description: 'نص الجولة (حتى 20000 حرف)' },
-          to: { type: 'array', items: { type: 'string' }, description: 'معرّفات المستلمين من الخيط (اختياري)' },
+          to: { type: 'array', items: { type: 'string' }, description: 'معرّفات المستلمين (مطلوب بلا threadId؛ وفي خيط بمستويات: من أعضائه، اختياري)' },
           replyTo: { type: 'string', description: 'الجولة التي ترد عليها (مطلوب للجواب)' },
           refs: {
             type: 'object',
@@ -383,16 +384,18 @@ export function buildMcpTools(): ToolDefinition[] {
             additionalProperties: false,
           },
         },
-        required: ['threadId', 'type', 'body'],
+        required: ['type', 'body'],
         additionalProperties: false,
       },
       run: (args) => {
         const access = checkWriteAccess();
         if (!access.allowed) throw new Error(`لم تُرسل: ${access.reasonAr}`);
         const { bk, agent } = bridgeForMcp();
-        const m = submitMessage(bk, agent, { threadId: args.threadId, type: args.type, body: args.body, to: args.to, replyTo: args.replyTo, refs: args.refs });
-        const statusAr = m.status === 'awaiting_endorsement' ? 'تنتظر توصية المشرف ثم موافقة القائد' : 'تنتظر موافقة القائد';
-        return JSON.stringify({ ok: true, id: m.id, seq: m.seq, to: m.to, status: m.status, noteAr: `أُرسلت، و${statusAr}. لا يراها المستلمون قبل الاعتماد.` });
+        const m = submitMessage(bk, agent, { threadId: args.threadId, projectId: args.projectId, type: args.type, body: args.body, to: args.to, replyTo: args.replyTo, refs: args.refs });
+        const noteAr = m.autoApproved
+          ? 'أُرسلت ووصلت مباشرة (سؤال أو جواب أو تقرير): يراها المستلمون في صندوقهم الآن، ويراها القائد في الجسر.'
+          : `أُرسلت، و${m.status === 'awaiting_endorsement' ? 'تنتظر توصية المشرف ثم موافقة القائد' : 'تنتظر موافقة القائد'}. لا يراها المستلمون قبل الاعتماد.`;
+        return JSON.stringify({ ok: true, id: m.id, threadId: m.threadId, seq: m.seq, to: m.to, status: m.status, noteAr });
       },
     },
     {

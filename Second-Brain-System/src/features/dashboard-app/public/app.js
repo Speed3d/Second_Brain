@@ -1971,6 +1971,7 @@
         // 4.3.0: الوكلاء والنمط الافتراضي ضبط، فمكانهما الإعدادات ← الربط والوكلاء
         agentsRoot: $('#bridgeAgentsSettings'),
         openSettings: () => openSettingsGate('connect'),
+        askPassword: openSettingsAuth,
       });
     }
     if (!bridge.view) return;

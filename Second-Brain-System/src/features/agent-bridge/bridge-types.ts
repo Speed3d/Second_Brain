@@ -97,7 +97,10 @@ export interface ThreadRecord {
   supervisor: string | null;
   executors: string[];
   mode: ApprovalMode;
-  status: 'open' | 'closed';
+  /** 5.3.0: deleted = حذفه القائد (يبقى أثراً صغيراً حتى لا يعيده جهاز آخر، ولا يظهر في أي مكان) */
+  status: 'open' | 'closed' | 'deleted';
+  /** 5.3.0: خيط مباشر يُنشأ تلقائياً لكل مشروع حين يرسل وكيل إلى آخر بلا خيط (بلا مستويات ولا ضوابط) */
+  direct?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -149,8 +152,13 @@ export interface MessageRecord {
   readBy: Record<string, string>;
   /** وقت رد كل مستلم (جولة بـ replyTo) */
   answeredBy: Record<string, string>;
+  /** 5.3.0: وصلت مباشرة بلا اعتماد القائد (سؤال أو جواب أو تقرير، بقراره 2026-12-12) */
+  autoApproved?: boolean;
   createdAt: string;
 }
+
+/** 5.3.0 (قرار القائد 2026-12-12): أنواع تصل مباشرة. والخطة والضوابط والمراجعة تنتظر الاعتماد */
+export const AUTO_DELIVER_TYPES: readonly MessageType[] = ['question', 'answer', 'report'];
 
 // ===================== أدوات التحقق =====================
 
@@ -238,7 +246,8 @@ export function validateThread(v: unknown): ThreadRecord {
     supervisor,
     executors,
     mode,
-    status: oneOf(o.status, ['open', 'closed'] as const, 'حالة الخيط'),
+    status: oneOf(o.status, ['open', 'closed', 'deleted'] as const, 'حالة الخيط'),
+    ...(o.direct === true ? { direct: true } : {}),
     createdAt: iso(o.createdAt, 'الإنشاء'),
     updatedAt: iso(o.updatedAt, 'التحديث'),
   };
@@ -320,6 +329,7 @@ export function validateMessage(v: unknown): MessageRecord {
     decidedAt: o.decidedAt === null || o.decidedAt === undefined ? null : iso(o.decidedAt, 'وقت القرار'),
     readBy: stamps(o.readBy, 'القراءة'),
     answeredBy: stamps(o.answeredBy, 'الرد'),
+    ...(o.autoApproved === true ? { autoApproved: true } : {}),
     createdAt: iso(o.createdAt, 'الإنشاء'),
   };
 }

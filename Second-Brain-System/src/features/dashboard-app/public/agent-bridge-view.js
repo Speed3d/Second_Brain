@@ -135,7 +135,7 @@
           el('div', {
             children: [
               el('span', { className: 'badge', text: m.typeAr }),
-              el('span', { className: m.status === 'approved' ? 'badge ok' : m.status === 'returned' ? 'badge danger' : 'badge warn', text: ' ' + m.statusAr }),
+              el('span', { className: m.status === 'approved' ? 'badge ok' : m.status === 'returned' ? 'badge danger' : 'badge warn', text: ' ' + (m.autoApproved ? '⚡ وصلت مباشرة' : m.statusAr) }),
               el('strong', { text: ' #' + m.seq + ' ' + m.fromName + ' ← ' + m.toNames.join('، ') }),
             ],
           }),
@@ -206,10 +206,10 @@
       return 'القائد التقني: ' + t.leadName + ' · المشرف: ' + (t.supervisorName || '—') + ' · المنفّذون: ' + t.executorNames.join('، ');
     }
     function renderThreads() {
-      const list = st.data.threads;
-      threadsList.replaceChildren(
-        ...(list.length
-          ? list.map((t) =>
+      // 5.3.0: المغلقة تُخفى تحت «📦 المؤرشفة»، والمحذوفة لا تصل من الخادم أصلاً
+      const list = st.data.threads.filter((t) => t.status !== 'closed');
+      const archived = st.data.threads.filter((t) => t.status === 'closed');
+      const card = (t) =>
               el('div', {
                 className: 'list-item' + (t.id === st.threadId ? ' is-selected' : ''),
                 children: [
@@ -220,19 +220,22 @@
                         children: [
                           el('strong', { text: t.title }),
                           el('span', { className: 'small muted', text: ' · ' + t.projectName }),
-                          el('span', { className: 'badge', text: ' النمط ' + (t.mode === 'A' ? '(أ)' : '(ب)') }),
+                          t.direct ? el('span', { className: 'badge ok', text: ' 💬 مباشر' }) : el('span', { className: 'badge', text: ' النمط ' + (t.mode === 'A' ? '(أ)' : '(ب)') }),
                           t.status === 'closed' ? el('span', { className: 'badge danger', text: ' مغلق' }) : null,
                         ],
                       }),
                       h.button('فتح', 'btn-ghost btn-sm', () => openThread(t.id)),
                     ],
                   }),
-                  el('p', { className: 'small muted', text: levelsLine(t) }),
-                  el('p', { className: 'small muted', text: 'الضوابط: ' + (t.charterVersion ? 'v' + t.charterVersion : 'لم تُكتب') + ' · تنتظر التوصية: ' + t.counts.awaiting + ' · تنتظرك: ' + t.counts.pending + ' · معتمدة: ' + t.counts.approved }),
+                  el('p', { className: 'small muted', text: t.direct ? 'المشاركون: ' + [t.leadName].concat(t.executorNames).join('، ') : levelsLine(t) }),
+                  el('p', { className: 'small muted', text: (t.direct ? '' : 'الضوابط: ' + (t.charterVersion ? 'v' + t.charterVersion : 'لم تُكتب') + ' · تنتظر التوصية: ' + t.counts.awaiting + ' · ') + 'تنتظرك: ' + t.counts.pending + ' · وصلت: ' + t.counts.approved }),
                 ],
-              })
-            )
-          : [el('p', { className: 'muted small', text: 'لا خيوط بعد. سجّل الوكلاء أولاً (⚙️ الإعدادات ← 🔌 الربط والوكلاء)، ثم أنشئ خيطاً لمشروع.' })])
+              });
+      threadsList.replaceChildren(
+        ...(list.length
+          ? list.map(card)
+          : [el('p', { className: 'muted small', text: 'لا خيوط مفتوحة. الوكيل يرسل مباشرة بلا خيط (بالمشروع والمستلم)، فيُنشأ «💬 مباشر» للمشروع تلقائياً. أو أنشئ خيطاً بمستويات لعمل كبير.' })]),
+        ...(archived.length ? [el('details', { children: [el('summary', { className: 'small', text: '📦 المؤرشفة (' + archived.length + ')' }), el('div', { className: 'list', children: archived.map(card) })] })] : [])
       );
     }
 
@@ -331,6 +334,26 @@
           await load();
         })
       );
+      // 5.3.0: «🗑️ حذف الخيط» بكلمة المرور الرئيسية (خيوط التجربة مثلاً)
+      const deleteBtn = h.button('🗑️ حذف الخيط', 'btn-ghost btn-sm', async (e) => {
+        if (!window.confirm('حذف الخيط «' + t.title + '» بكل جولاته من كل أجهزتك؟ لا يُتراجع عن ذلك.')) return;
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          const r = await h.api('/api/bridge/threads/delete', { id: t.id });
+          h.toast(r.messageAr, 'ok', 8000);
+          st.threadId = null;
+          await load();
+          loadThread();
+        } catch (err) {
+          if (err.data && err.data.needsSettingsAuth && h.askPassword) {
+            h.toast('🔐 أدخل كلمة المرور الرئيسية، ثم اضغط «🗑️ حذف الخيط» مرة أخرى.', 'ok', 9000);
+            h.askPassword();
+          } else h.toast('❌ ' + err.message, 'error');
+        } finally {
+          b.disabled = false;
+        }
+      });
       const current = d.charters[0] || null;
       const charterText = textarea(current ? current.body : '', 6);
       const charterSave = h.button('💾 حفظ كإصدار جديد', 'btn-ghost btn-sm', (e) =>
@@ -354,7 +377,8 @@
       detail.hidden = false;
       detail.replaceChildren(
         el('div', { className: 'row', children: [el('h2', { text: '🧵 ' + t.title + ' · ' + t.projectName }), h.button('✕ إغلاق', 'btn-ghost btn-sm', () => { st.threadId = null; renderThreads(); loadThread(); })] }),
-        el('div', { className: 'row', children: [el('div', { className: 'card-actions', children: [el('span', { className: 'small', text: 'نمط الاعتماد: ' }), modeBtn('A', '(أ) كل شيء يمرّ عليّ'), modeBtn('B', '(ب) المشرف يوصي')] }), statusBtn] }),
+        el('p', { className: 'small muted', text: '⚡ السؤال والجواب والتقرير تصل مباشرة، والخطة والضوابط والمراجعة تنتظر اعتمادك.' }),
+        el('div', { className: 'row', children: [t.direct ? el('span', { className: 'small', text: '💬 خيط مباشر: يتّسع تلقائياً بمن يُراسَل فيه.' }) : el('div', { className: 'card-actions', children: [el('span', { className: 'small', text: 'نمط الاعتماد: ' }), modeBtn('A', '(أ) كل شيء يمرّ عليّ'), modeBtn('B', '(ب) المشرف يوصي')] }), el('div', { className: 'card-actions', children: [statusBtn, deleteBtn] })] }),
         el('details', { children: [el('summary', { text: '👥 المستويات: ' + levelsLine(t) }), el('div', { className: 'stack bridge-form', children: [labeled('العنوان', title), labeled('القائد التقني', f.lead), labeled('المشرف', f.supervisor), el('div', { children: [el('span', { className: 'small', text: 'المنفّذون' }), f.executors] }), saveLevels] })] }),
         el('details', {
           children: [

@@ -116,30 +116,38 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     assert.equal(inbox.approvedForYou[0].commanderNote, 'أضفت الاختبارات');
     assert.equal(inbox.threads[0].myLevels[0], 'executor');
     assert.ok(readBridge(bk, dir).messages.get(plan.id)!.readBy.anti, 'القراءة تُسجَّل تلقائياً');
+    // 5.3.0 (قرار القائد): التقرير يصل مباشرة، فيعلّم الخطة «رُدّ عليها» فوراً
     const report = submitMessage(bk, 'anti', { threadId: tA.id, type: 'report', body: 'نُفّذ.', replyTo: plan.id, refs: { branch: 'feature/store', commits: ['abc1234'], files: ['src/a.ts'] } }, dir, tick(5));
     assert.deepEqual(report.to, ['claude'], 'التقرير إلى القائد التقني بلا مشرف');
-    // ISS-058 (كشفه Antigravity عبر الجسر): «رُدّ عليها» عند اعتماد الرد لا عند إرساله
-    assert.equal(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, undefined, 'الرد المنتظر لا يعلّم الجولة «رُدّ عليها»');
-    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 1, 'فتبقى في الصندوق حتى يُعتمد الرد');
-    returnMessage(bk, report.id, 'أضف اختبار الانحدار.', dir, tick(6));
-    assert.equal(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, undefined, 'والرد المُرجَع لا يعلّمها');
-    assert.equal((agentInbox(bk, 'claude', null, dir) as Inbox).approvedForYou.length, 0, 'المُرجَعة لا تصل إلى المستلم');
-    inbox = agentInbox(bk, 'anti', null, dir) as Inbox;
-    assert.equal(inbox.returnedToYou[0].commanderNote, 'أضف اختبار الانحدار.', 'وتعود إلى مرسلها بالملاحظة');
-    assert.equal(inbox.approvedForYou.length, 1, 'ولا تضيع الخطة على المنفّذ بعد الإرجاع');
-    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).returnedToYou.length, 0, 'مرة واحدة');
-    assert.equal((agentThreadView(bk, 'anti', tA.id, 30, dir) as { messages: Array<{ id: string; commanderNote?: string }> }).messages.find((m) => m.id === report.id)?.commanderNote, 'أضف اختبار الانحدار.', 'وتبقى في عرض الخيط لمرسلها بملاحظتها');
-    assert.throws(() => returnMessage(bk, report.id, 'ثانية', dir), /لم يُقرَّر فيها/);
-    const report2 = submitMessage(bk, 'anti', { threadId: tA.id, type: 'report', body: 'نُفّذ مع اختبار الانحدار.', replyTo: plan.id }, dir, tick(6));
-    approveMessage(bk, report2.id, {}, dir, tick(6));
-    assert.ok(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, 'اعتماد الرد يعلّمها «رُدّ عليها»');
-    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 0, 'فتخرج من الصندوق');
+    assert.deepEqual([report.status, report.autoApproved], ['approved', true], 'التقرير يصل مباشرة');
+    assert.ok(readBridge(bk, dir).messages.get(plan.id)!.answeredBy.anti, 'ويعلّم الخطة «رُدّ عليها»');
+    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 0, 'فتخرج من صندوق المنفّذ');
+    const got = (agentInbox(bk, 'claude', null, dir) as Inbox).approvedForYou.find((m) => m.id === report.id) as unknown as { deliveredDirectly?: boolean; approvedByCommanderAt?: string } | undefined;
+    assert.ok(got && got.deliveredDirectly && !got.approvedByCommanderAt, 'ويصل إلى القائد التقني موسوماً «وصلت مباشرة» لا «اعتمدها القائد»');
+    // ISS-058 (كشفه Antigravity عبر الجسر): «رُدّ عليها» عند اعتماد الرد لا عند إرساله. المراجعة ما زالت تنتظر الاعتماد
+    const review = submitMessage(bk, 'claude', { threadId: tA.id, type: 'review', body: 'أضف اختبار الانحدار.', replyTo: report.id }, dir, tick(6));
+    assert.equal(review.status, 'pending', 'المراجعة تنتظر القائد');
+    assert.equal(readBridge(bk, dir).messages.get(report.id)!.answeredBy.claude, undefined, 'الرد المنتظر لا يعلّم الجولة «رُدّ عليها»');
+    assert.equal((agentInbox(bk, 'claude', null, dir) as Inbox).approvedForYou.length, 1, 'فيبقى التقرير في الصندوق حتى يُعتمد الرد');
+    returnMessage(bk, review.id, 'لا داعي، الاختبار موجود.', dir, tick(6));
+    assert.equal(readBridge(bk, dir).messages.get(report.id)!.answeredBy.claude, undefined, 'والرد المُرجَع لا يعلّمها');
+    assert.equal((agentInbox(bk, 'anti', null, dir) as Inbox).approvedForYou.length, 0, 'المُرجَعة لا تصل إلى المستلم');
+    inbox = agentInbox(bk, 'claude', null, dir) as Inbox;
+    assert.equal(inbox.returnedToYou[0].commanderNote, 'لا داعي، الاختبار موجود.', 'وتعود إلى مرسلها بالملاحظة');
+    assert.equal(inbox.approvedForYou.length, 1, 'ولا يضيع التقرير بعد الإرجاع');
+    assert.equal((agentInbox(bk, 'claude', null, dir) as Inbox).returnedToYou.length, 0, 'مرة واحدة');
+    assert.equal((agentThreadView(bk, 'claude', tA.id, 30, dir) as { messages: Array<{ id: string; commanderNote?: string }> }).messages.find((m) => m.id === review.id)?.commanderNote, 'لا داعي، الاختبار موجود.', 'وتبقى في عرض الخيط لمرسلها بملاحظتها');
+    assert.throws(() => returnMessage(bk, review.id, 'ثانية', dir), /لم يُقرَّر فيها/);
+    const review2 = submitMessage(bk, 'claude', { threadId: tA.id, type: 'review', body: 'ممتاز.', replyTo: report.id }, dir, tick(6));
+    approveMessage(bk, review2.id, {}, dir, tick(6));
+    assert.ok(readBridge(bk, dir).messages.get(report.id)!.answeredBy.claude, 'اعتماد الرد يعلّمها «رُدّ عليها»');
+    assert.equal((agentInbox(bk, 'claude', null, dir) as Inbox).approvedForYou.length, 0, 'فتخرج من الصندوق');
     const ch = submitMessage(bk, 'claude', { threadId: tA.id, type: 'charter', body: 'القاعدة 2: لا حزم خارجية.' }, dir, tick(7));
     approveMessage(bk, ch.id, {}, dir, tick(8));
     assert.equal((agentThreadView(bk, 'anti', tA.id, 30, dir) as { charter: { version: number; body: string } }).charter.version, 2, 'الضوابط المعتمدة تصبح v2');
     writeCharterByCommander(bk, tA.id, 'القاعدة 3 من القائد.', dir, tick(9));
     assert.equal(submitMessage(bk, 'claude', { threadId: tA.id, type: 'plan', body: 'خطة 2' }, dir, tick(10)).charterVersion, 3);
-    passedChecks.push('اختبار النمط (أ) (الجولة تنتظر القائد ولا يراها المستلم، والاعتماد بتعديل يحفظ الأصل والبصمة ويجمّد النص، والقراءة تلقائية، و«رُدّ عليها» عند اعتماد الرد لا إرساله فلا تضيع الخطة بعد الإرجاع ISS-058، والمُرجَعة لمرسلها وحده مرة واحدة بالملاحظة، والضوابط بإصدارات من الجولة ومن القائد) بنجاح.');
+    passedChecks.push('اختبار النمط (أ) (الخطة تنتظر القائد ولا يراها المستلم، والاعتماد بتعديل يحفظ الأصل والبصمة ويجمّد النص، والقراءة تلقائية، والتقرير يصل مباشرة موسوماً ويعلّم الخطة (5.3.0)، و«رُدّ عليها» عند اعتماد المراجعة لا إرسالها فلا يضيع التقرير بعد الإرجاع ISS-058، والمُرجَعة لمرسلها وحده مرة واحدة بالملاحظة، والضوابط بإصدارات من الجولة ومن القائد) بنجاح.');
 
     // ===================== 3. النمط (ب) =====================
     const tB = createThread(bk, { projectId: 'proj-b', title: 'خيط النمط ب', lead: 'claude', supervisor: 'claude', executors: ['anti', 'qwen'], mode: 'B' }, dir, T0);
@@ -176,8 +184,10 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     setThreadMode(bk, tB.id, 'A', dir, tick(18));
     assert.equal(readBridge(bk, dir).messages.get(r3.id)!.status, 'pending', 'من (ب) إلى (أ): المنتظرة تنتقل إلى القائد');
     assert.throws(() => endorseMessage(bk, 'claude', { messageId: r3.id, verdict: 'approve' }, dir), /النمط \(ب\) فقط|لا تنتظر/);
-    const r4 = submitMessage(bk, 'anti', { threadId: tB.id, type: 'question', body: 'سؤال 2' }, dir, tick(19));
-    assert.equal(r4.status, 'pending', 'في (أ) مباشرة إلى القائد');
+    const r4q = submitMessage(bk, 'anti', { threadId: tB.id, type: 'question', body: 'سؤال 2' }, dir, tick(19));
+    assert.equal(r4q.status, 'approved', '5.3.0: في (أ) سؤال المنفّذ يصل مباشرة');
+    const r4 = submitMessage(bk, 'claude', { threadId: tB.id, type: 'plan', body: 'خطة في (أ)' }, dir, tick(19));
+    assert.equal(r4.status, 'pending', 'والخطة تنتظر القائد');
     setThreadMode(bk, tB.id, 'B', dir, tick(20));
     assert.equal(readBridge(bk, dir).messages.get(r4.id)!.status, 'pending', 'من (أ) إلى (ب): المنتظرة تبقى عند القائد');
     assert.throws(() => setThreadMode(bk, tA.id, 'B', dir), /يتطلب مشرفاً/);
@@ -204,15 +214,17 @@ export async function runAgentBridgeTests(): Promise<string[]> {
     const leaked = submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: `المفتاح ${secret} للتجربة` }, dir, tick(23));
     assert.ok(!leaked.body.includes(secret), 'الأسرار تُحذف عند الاستلام');
     const tFull = createThread(bk, { projectId: 'proj-b', title: 'حد', lead: 'claude', executors: ['anti'], mode: 'A' }, dir, T0);
-    for (let i = 0; i < 20; i++) submitMessage(bk, 'anti', { threadId: tFull.id, type: 'question', body: `س ${i}` }, dir, tick(30 + i));
-    assert.throws(() => submitMessage(bk, 'anti', { threadId: tFull.id, type: 'question', body: 'زيادة' }, dir), /تنتظر القائد/, 'حد 20 جولة غير معتمدة');
+    // 5.3.0: الحد للجولات المنتظرة (الخطط)؛ السؤال يصل مباشرة فلا ينتظر
+    for (let i = 0; i < 20; i++) submitMessage(bk, 'claude', { threadId: tFull.id, type: 'plan', body: `خطة ${i}` }, dir, tick(30 + i));
+    assert.throws(() => submitMessage(bk, 'claude', { threadId: tFull.id, type: 'plan', body: 'زيادة' }, dir), /تنتظر القائد/, 'حد 20 جولة غير معتمدة');
     const dirv = sendDirective(bk, tA.id, ['anti'], 'توجيه: ابدأ بالاختبارات.', dir, tick(60));
     assert.equal(dirv.status, 'approved');
     assert.equal(dirv.from, 'commander');
     assert.ok((agentInbox(bk, 'anti', tA.id, dir) as Inbox).approvedForYou.some((m) => m.id === dirv.id), 'التوجيه يصل فوراً');
     assert.throws(() => sendDirective(bk, tA.id, ['qwen'], 'x', dir), /ليس في هذا الخيط/);
-    const beforeClose = submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'سؤال قبل الإغلاق' }, dir, tick(61));
-    const beforeClose2 = submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'سؤال ثانٍ قبل الإغلاق' }, dir, tick(61));
+    // 5.3.0: السؤال يصل مباشرة، فالمنتظرة هنا خطط القائد التقني
+    const beforeClose = submitMessage(bk, 'claude', { threadId: tA.id, type: 'plan', body: 'خطة قبل الإغلاق' }, dir, tick(61));
+    const beforeClose2 = submitMessage(bk, 'claude', { threadId: tA.id, type: 'plan', body: 'خطة ثانية قبل الإغلاق' }, dir, tick(61));
     updateThread(bk, tA.id, { status: 'closed' }, dir, tick(61));
     assert.throws(() => submitMessage(bk, 'anti', { threadId: tA.id, type: 'question', body: 'x' }, dir), /مغلق/);
     // ISS-059 (كشفه Antigravity عبر الجسر): الخيط المغلق لا يقبل اعتماداً ولا توجيهاً ولا ضوابط، والإرجاع مسموح
@@ -349,7 +361,7 @@ export async function runAgentBridgeTests(): Promise<string[]> {
       assert.equal(sv.status, 200, sv.body);
       assert.equal((await postJson(port, '/api/bridge/agents/save', { id: 'Bad Id', nameAr: 'x', harness: 'other', capability: 'read' }, cookie)).status, 400);
       assert.equal((await postJson(port, '/api/bridge/agents/adopt', { id: 'gemma' }, cookie)).status, 400, 'لا اسم للاعتماد قبل أول ظهور');
-      const q2 = submitMessage(bk, 'anti', { threadId: newT.id, type: 'question', body: 'سؤال للإرجاع' }, realDir);
+      const q2 = submitMessage(bk, 'claude', { threadId: newT.id, type: 'plan', body: 'خطة للإرجاع' }, realDir);
       assert.equal((await postJson(port, '/api/bridge/messages/return', { id: q2.id }, cookie)).status, 400, 'الإرجاع يحتاج ملاحظة');
       assert.equal((await postJson(port, '/api/bridge/messages/return', { id: q2.id, note: 'وضّح' }, cookie)).status, 200);
     } finally {

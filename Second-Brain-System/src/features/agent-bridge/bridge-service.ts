@@ -22,6 +22,7 @@ import { readDeviceInfo } from '../sync/sync-context.ts';
 import { readBridge, resolveBridgeDir, writeBridgeRecord, type BridgeData } from './bridge-store.ts';
 import {
   AGENT_HARNESSES,
+  AUTO_DELIVER_TYPES,
   COMMANDER,
   ENDORSEMENT_VERDICTS,
   LIMITS,
@@ -163,7 +164,8 @@ export function createThread(bk: Buffer, input: ThreadInput & { charter?: unknow
 export function updateThread(bk: Buffer, id: string, patch: ThreadInput, dir: string = resolveBridgeDir(), now: Date = new Date()): ThreadRecord {
   const data = readBridge(bk, dir);
   const old = data.threads.get(id);
-  if (!old) throw new BridgeError('الخيط غير موجود.');
+  if (!old || old.status === 'deleted') throw new BridgeError('الخيط غير موجود.');
+  if (patch.status === 'deleted') throw new BridgeError('الحذف بزر «🗑️ حذف الخيط».');
   const next = { ...old, updatedAt: nowIso(now) } as Record<string, unknown>;
   for (const k of ['projectId', 'title', 'lead', 'supervisor', 'executors', 'status'] as const) if (patch[k] !== undefined) next[k] = patch[k];
   if (patch.mode !== undefined) next.mode = patch.mode;
@@ -274,7 +276,9 @@ export function defaultRecipients(t: ThreadRecord, from: string, type: MessageTy
 }
 
 export interface SubmitInput {
-  threadId: unknown;
+  /** 5.3.0: اختياري: بلا خيط تُرسل مباشرة في خيط المشروع المباشر (projectId و to مطلوبان) */
+  threadId?: unknown;
+  projectId?: unknown;
   type: unknown;
   body: unknown;
   to?: unknown;
@@ -287,17 +291,35 @@ export interface SubmitInput {
  *               إن كان المرسِل منفّذاً. لا يراها المستلمون قبل الاعتماد.
  */
 export function submitMessage(bk: Buffer, from: string, input: SubmitInput, dir: string = resolveBridgeDir(), now: Date = new Date()): MessageRecord {
-  const data = readBridge(bk, dir);
-  const t = threadForAgent(data, from, input.threadId);
+  let data = readBridge(bk, dir);
+  // 5.3.0: بلا خيط ← خيط المشروع المباشر (يُنشأ أو يُوسَّع تلقائياً بالمستلمين)
+  if (input.threadId === undefined || input.threadId === null || input.threadId === '') {
+    const direct = ensureDirectThread(bk, data, from, input.projectId, input.to, dir, now);
+    input = { ...input, threadId: direct.id };
+    data = readBridge(bk, dir);
+  }
+  let t = threadForAgent(data, from, input.threadId);
   if (t.status !== 'open') throw new BridgeError('الخيط مغلق.');
+  // الخيط المباشر يتّسع بمستلم جديد (أي وكيل مسجّل)، بلا تعديل يدوي للمستويات
+  if (t.direct && Array.isArray(input.to) && input.to.some((x) => typeof x === 'string' && !levelsOf(t, x).length)) {
+    const all = [...new Set([...t.executors, ...input.to.filter((x): x is string => typeof x === 'string')])].filter((x) => x !== t.lead);
+    const missing = all.filter((x) => !t.executors.includes(x));
+    for (const x of missing) {
+      const a = data.agents.get(x);
+      if (!a || !a.enabled) throw new BridgeError(`«${x}» ليس وكيلاً مسجّلاً مفعّلاً في الجسر.`);
+    }
+    t = writeBridgeRecord(bk, 'thread', writeOrThrow(() => validateThread({ ...t, executors: all.slice(0, LIMITS.executors), updatedAt: nowIso(now) })), dir);
+    data = readBridge(bk, dir);
+  }
   if (typeof input.type !== 'string' || !(MESSAGE_TYPES as readonly string[]).includes(input.type)) throw new BridgeError(`نوع الجولة يجب أن يكون أحد: ${MESSAGE_TYPES.filter((x) => x !== 'directive').join('، ')}.`);
   const type = input.type as MessageType;
   const levels = levelsOf(t, from);
   if (type === 'directive') throw new BridgeError('التوجيه للقائد وحده، من الواجهة.');
-  if (type === 'report' && !levels.includes('executor')) throw new BridgeError('تقرير التنفيذ من المنفّذين فقط.');
-  if (type === 'charter' && !levels.includes('lead')) throw new BridgeError('الضوابط يكتبها القائد التقني.');
-  if (type === 'plan' && !levels.includes('lead') && !levels.includes('supervisor')) throw new BridgeError('الخطة من القائد التقني أو المشرف.');
-  if (type === 'review' && !levels.includes('lead') && !levels.includes('supervisor')) throw new BridgeError('المراجعة من القائد التقني أو المشرف.');
+  if (t.direct && type === 'charter') throw new BridgeError('الضوابط في خيط بمستويات، لا في الخيط المباشر.');
+  if (!t.direct && type === 'report' && !levels.includes('executor')) throw new BridgeError('تقرير التنفيذ من المنفّذين فقط.');
+  if (!t.direct && type === 'charter' && !levels.includes('lead')) throw new BridgeError('الضوابط يكتبها القائد التقني.');
+  if (!t.direct && type === 'plan' && !levels.includes('lead') && !levels.includes('supervisor')) throw new BridgeError('الخطة من القائد التقني أو المشرف.');
+  if (!t.direct && type === 'review' && !levels.includes('lead') && !levels.includes('supervisor')) throw new BridgeError('المراجعة من القائد التقني أو المشرف.');
   let replyTo: MessageRecord | null = null;
   if (input.replyTo !== undefined && input.replyTo !== null && input.replyTo !== '') {
     if (typeof input.replyTo !== 'string' || !MESSAGE_ID.test(input.replyTo)) throw new BridgeError('معرّف الجولة المردود عليها غير صالح.');
@@ -321,6 +343,9 @@ export function submitMessage(bk: Buffer, from: string, input: SubmitInput, dir:
   const body = writeOrThrow(() => text(input.body, 'نص الجولة', LIMITS.body, true));
   const refs = writeOrThrow(() => validateRefs(input.refs));
   const viaSupervisor = t.mode === 'B' && t.supervisor !== null && levels.includes('executor') && from !== t.supervisor;
+  // 5.3.0 (قرار القائد): السؤال والجواب والتقرير تصل مباشرة (إلا ما يمرّ على المشرف في النمط ب)
+  const auto = !viaSupervisor && AUTO_DELIVER_TYPES.includes(type);
+  const cleanBody = clean(body);
   const seq = Math.max(0, ...[...data.messages.values()].filter((m) => m.threadId === t.id).map((m) => m.seq)) + 1;
   const msg = writeBridgeRecord(bk, 'message', {
     id: `M-${crypto.randomBytes(8).toString('hex')}`,
@@ -330,21 +355,72 @@ export function submitMessage(bk: Buffer, from: string, input: SubmitInput, dir:
     from,
     to,
     replyTo: replyTo?.id ?? null,
-    body: clean(body),
+    body: cleanBody,
     originalBody: null,
-    bodyHash: null,
+    bodyHash: auto ? hashOf(cleanBody) : null,
     refs,
     charterVersion: currentCharter(data, t.id)?.version ?? 0,
-    status: viaSupervisor ? 'awaiting_endorsement' : 'pending',
+    status: viaSupervisor ? 'awaiting_endorsement' : auto ? 'approved' : 'pending',
     endorsement: null,
     commanderNote: '',
-    decidedAt: null,
+    decidedAt: auto ? nowIso(now) : null,
     readBy: {},
     answeredBy: {},
+    ...(auto ? { autoApproved: true } : {}),
     createdAt: nowIso(now),
   }, dir);
-  // ISS-058: «رُدّ عليها» تُسجَّل عند اعتماد الرد (approveMessage)، لا عند إرساله
+  // ISS-058: «رُدّ عليها» تُسجَّل عند اعتماد الرد (approveMessage)، لا عند إرساله. والرد الواصل مباشرة معتمد الآن
+  if (auto && replyTo) writeBridgeRecord(bk, 'message', { ...replyTo, answeredBy: { ...replyTo.answeredBy, [from]: nowIso(now) } }, dir);
   return msg;
+}
+
+/**
+ * Hint بالعربي: 5.3.0: خيط المشروع المباشر: واحد مفتوح لكل مشروع، يُنشأ عند أول رسالة بلا خيط، ويُضاف إليه
+ *               المرسِل والمستلمون تلقائياً (أي وكيل مسجّل ومفعّل، بلا شرط صلاحية الكتابة). بلا مستويات ولا ضوابط.
+ */
+export function ensureDirectThread(bk: Buffer, data: BridgeData, from: string, projectId: unknown, to: unknown, dir: string = resolveBridgeDir(), now: Date = new Date()): ThreadRecord {
+  if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(projectId)) throw new BridgeError('بلا خيط: حدّد projectId (المشروع) و to (المستلمين).');
+  if (!Array.isArray(to) || !to.length) throw new BridgeError('بلا خيط: حدّد to، أي من ترسل إليه (معرّف وكيل مسجّل).');
+  const list = [...new Set(to.map((x) => writeOrThrow(() => agentId(x, 'المستلم'))))];
+  for (const x of list) {
+    const a = data.agents.get(x);
+    if (!a || !a.enabled) throw new BridgeError(`«${x}» ليس وكيلاً مسجّلاً مفعّلاً في الجسر.`);
+    if (x === from) throw new BridgeError('لا ترسل الرسالة إلى نفسك.');
+  }
+  const existing = [...data.threads.values()].filter((t) => t.direct && t.status === 'open' && t.projectId === projectId).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  if (existing) {
+    const missing = [from, ...list].filter((x) => !levelsOf(existing, x).length);
+    if (!missing.length) return existing;
+    const executors = [...existing.executors, ...missing].slice(0, LIMITS.executors);
+    return writeBridgeRecord(bk, 'thread', writeOrThrow(() => validateThread({ ...existing, executors, updatedAt: nowIso(now) })), dir);
+  }
+  const thread = writeOrThrow(() =>
+    validateThread({
+      id: `T-${crypto.randomBytes(6).toString('hex')}`,
+      projectId,
+      title: '💬 مباشر',
+      lead: from,
+      supervisor: null,
+      executors: list.slice(0, LIMITS.executors),
+      mode: 'A',
+      status: 'open',
+      direct: true,
+      createdAt: nowIso(now),
+      updatedAt: nowIso(now),
+    })
+  );
+  return writeBridgeRecord(bk, 'thread', thread, dir);
+}
+
+/**
+ * Hint بالعربي: 5.3.0: «🗑️ حذف الخيط» (للقائد، بكلمة المرور من المسار). يصبح الخيط «محذوفاً» فيختفي من كل مكان
+ *               على كل الأجهزة، وجولاته معه (تبقى مشفّرة مخفية، والحذف لا يتراجع عنه الدمج).
+ */
+export function deleteThread(bk: Buffer, id: string, dir: string = resolveBridgeDir(), now: Date = new Date()): ThreadRecord {
+  const data = readBridge(bk, dir);
+  const t = data.threads.get(id);
+  if (!t || t.status === 'deleted') throw new BridgeError('الخيط غير موجود.');
+  return writeBridgeRecord(bk, 'thread', { ...t, status: 'deleted', updatedAt: nowIso(now) }, dir);
 }
 
 /** ISS-059: الخيط المغلق لا يقبل توصية ولا اعتماداً ولا توجيهاً ولا ضوابط (والإرجاع مسموح للتنظيف) */
@@ -355,7 +431,7 @@ function assertOpen(t: ThreadRecord): void {
 function threadForAgent(data: BridgeData, agent: string, threadId: unknown): ThreadRecord {
   if (typeof threadId !== 'string' || !THREAD_ID.test(threadId)) throw new BridgeError('معرّف الخيط غير صالح.');
   const t = data.threads.get(threadId);
-  if (!t || !levelsOf(t, agent).length) throw new BridgeError('الخيط غير موجود، أو ليس لك فيه مستوى.');
+  if (!t || t.status === 'deleted' || !levelsOf(t, agent).length) throw new BridgeError('الخيط غير موجود، أو ليس لك فيه مستوى.');
   return t;
 }
 
@@ -484,6 +560,8 @@ export function sendDirective(bk: Buffer, threadId: unknown, to: unknown, body: 
 
 /** الملاحظة الثابتة مع كل جولة معتمدة يقرؤها وكيل */
 export const APPROVED_NOTICE_AR = 'هذا محتوى اعتمده القائد للعمل عليه، والأمر بالتنفيذ يأتي من القائد في المحادثة.';
+/** 5.3.0: ما وصل مباشرة (سؤال أو جواب أو تقرير) معلومات فقط */
+export const AUTO_NOTICE_AR = 'وصلت مباشرة بلا اعتماد القائد (سؤال أو جواب أو تقرير): معلومات للاطلاع فقط، والأمر بالتنفيذ يأتي من القائد في المحادثة.';
 
 function nameOf(data: BridgeData, id: string): string {
   return id === COMMANDER ? 'القائد' : data.agents.get(id)?.nameAr ?? id;
@@ -501,7 +579,8 @@ export function messageForAgent(data: BridgeData, m: MessageRecord): Record<stri
     to: m.to,
     status: m.status,
     ...(m.replyTo ? { replyTo: m.replyTo } : {}),
-    ...(m.status === 'approved' ? { approvedByCommanderAt: m.decidedAt, editedByCommander: m.originalBody !== null, bodyHash: m.bodyHash } : {}),
+    ...(m.status === 'approved' && m.autoApproved ? { deliveredDirectly: true, deliveredNoteAr: AUTO_NOTICE_AR, bodyHash: m.bodyHash } : {}),
+    ...(m.status === 'approved' && !m.autoApproved ? { approvedByCommanderAt: m.decidedAt, editedByCommander: m.originalBody !== null, bodyHash: m.bodyHash } : {}),
     ...(m.commanderNote ? { commanderNote: m.commanderNote } : {}),
     // ISS-057: توصية المشرف للقائد وحده حتى يقرر، فلا تصل إلى المنفّذ قبل الاعتماد أو الإرجاع
     ...(m.endorsement && (m.status === 'approved' || m.status === 'returned') ? { supervisorEndorsement: { by: m.endorsement.by, verdict: m.endorsement.verdict, note: m.endorsement.note } } : {}),

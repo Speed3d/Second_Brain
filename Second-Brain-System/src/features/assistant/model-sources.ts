@@ -5,7 +5,7 @@
  * Hint بالعربي: Ollama هو المحرّك الأساسي، ومعه Unsloth Studio (واجهته متوافقة مع OpenAI) بقرار القائد.
  *               - المصادر: «Ollama (هذا الجهاز)» من الإعدادات دائماً، ثم aiConfig.modelSources: Ollama على جهاز آخر في البيت،
  *                 أو Unsloth Studio بمفتاح يُحفظ في الخزنة (MODEL-KEY-<المعرّف>)، لا في الإعدادات.
- *               - العناوين: هذا الجهاز أو الشبكة المنزلية الخاصة فقط (isLocalOrPrivateUrl). و Cloudflare مع المكتبي (5.3.0).
+ *               - العناوين: هذا الجهاز أو الشبكة المنزلية الخاصة فقط (isLocalOrPrivateUrl). و Cloudflare مع المكتبي (5.4.0).
  *               - الفحص الحي (للقائمة كل 15 ثانية): Ollama من /api/tags، و Unsloth من /v1/models (المحمّل في الذاكرة
  *                 متاح، والمنزّل غير المحمّل يظهر باهتاً: تحميله من Unsloth Studio، فالتبديل من البرنامج غير موثّق).
  *               - المزوّد لمصدر ونموذج بعينهما (الوضع «مثبّت»): Ollama بـ ollama-provider، و Unsloth بـ /v1/chat/completions (SSE).

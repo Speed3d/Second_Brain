@@ -112,7 +112,7 @@ export async function runDeviceTrustTests(): Promise<string[]> {
     passedChecks.push('اختبار سجل الجهاز الموثوق (البصمة والمعرّف يُتحقق منهما، والدمج متماثل والإلغاء يبقى بأقدم وقت، ومفتاحان مختلفان لا يُدمجان) بنجاح.');
 
     // ===================== 3. الاعتماد بين جهازين عبر المزامنة =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '5.1.0', 'الحد الأدنى 5.1.0: نوع device: يرفضه كود 5.0.x');
+    assert.ok(MIN_SYNC_APP_VERSION >= '5.1.0', 'الحد الأدنى 5.1.0 على الأقل: نوع device: يرفضه كود 5.0.x');
     const syncRoot = path.join(base, 'Drive', 'Second-Brain-Sync');
     fs.mkdirSync(syncRoot, { recursive: true });
     const seed = path.join(base, 'seed', 'vault.aes256.json');

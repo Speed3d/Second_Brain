@@ -66,6 +66,7 @@ import { runBridgeSyncTests } from './51-bridge-sync.test.ts';
 import { runDevicesTests } from './52-devices.test.ts';
 import { runDeviceTrustTests } from './53-device-trust.test.ts';
 import { runModelSourcesTests } from './54-model-sources.test.ts';
+import { runBridgeSimpleTests } from './55-bridge-simple.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -346,6 +347,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '54. اختبارات مصادر النماذج وقائمة المحادثة (العناوين المنزلية فقط، وOllama و Unsloth Studio وهميان، والمفتاح في الخزنة، والمحمّل وغير المحمّل، والنموذج المثبّت باسم مصدره، وغير المتاح يُكمل مع تنبيه، والمسارات بكلمة المرور)',
       file: 'tests/54-model-sources.test.ts',
       runner: runModelSourcesTests,
+    },
+    {
+      name: '55. اختبارات تبسيط الجسر (الرسائل المباشرة بخيط المشروع التلقائي، والسؤال والجواب والتقرير تصل مباشرة والخطة تنتظر، وحذف الخيط يبقى عند الدمج وبين جهازين، والأرشفة)',
+      file: 'tests/55-bridge-simple.test.ts',
+      runner: runBridgeSimpleTests,
     },
   ];
 
