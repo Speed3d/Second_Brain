@@ -19,6 +19,7 @@
   <script src="/assets/inbox-view.js" defer></script>
   <script src="/assets/alerts-view.js" defer></script>
   <script src="/assets/reports-view.js" defer></script>
+  <script src="/assets/devices-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -88,6 +89,7 @@
       <button type="button" class="nav-btn" data-action="view" data-view="vault"><span aria-hidden="true">🔐</span><span>الخزنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🧠</span><span>المعرفة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
+      <button type="button" class="nav-btn" data-action="view" data-view="devices"><span aria-hidden="true">🖥️</span><span>الأجهزة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>العائلة والطوارئ</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="settings"><span aria-hidden="true">⚙️</span><span>الإعدادات</span></button>
       <div class="sidebar-foot">
@@ -166,6 +168,13 @@
         <div class="view-head"><h1 id="h-tasks">✅ المهام والأهداف</h1></div>
         <div class="empty-state" id="tasksLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض مهامك (مشفّرة بمفتاحك).</div>
         <div data-commander-only data-shown-when="0" id="tasksBody" hidden></div>
+      </section>
+
+      <!-- 5.0.0: مركز الأجهزة (البطاقات، وجدول المشاريع × الأجهزة، وصفحة الجهاز) -->
+      <section class="view" data-panel="devices" aria-labelledby="h-devices" hidden>
+        <div class="view-head"><h1 id="h-devices">🖥️ الأجهزة</h1></div>
+        <div class="empty-state" id="devicesLockedNote">🔒 افتح الخزنة بكلمة المرور الرئيسية لعرض أجهزتك (حالتها مشفّرة بمفتاحك).</div>
+        <div data-commander-only data-shown-when="0" id="devicesBody" hidden></div>
       </section>
 
       <!-- 4.7.0: التقارير (صفحة بلا زر في الشريط الجانبي: تُفتح من بطاقة القيادة ومن تنبيه «جاهز») -->

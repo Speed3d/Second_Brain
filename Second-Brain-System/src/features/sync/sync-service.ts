@@ -11,6 +11,7 @@
  */
 
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import { emitAutomationEvent } from '../automation/event-bus.ts';
 import * as path from 'node:path';
 import { loadSystemConfig, readAppVersion } from '../../core/config-manager.ts';
@@ -22,6 +23,9 @@ import type { UnlockedVault } from '../vault/vault-manager.ts';
 import { LEGACY_LOCK_DEVICE_ID, lockLegacyClients, resolveConflict, resolveHeldDeletes, restoreFromTrash, runSyncCycle, type SyncCycleResult } from './multi-writer-sync.ts';
 import { recordKind } from './records.ts';
 import { buildSyncContext, describeSyncIoError, readDeviceInfo, readSyncSettings, type SyncContext } from './sync-context.ts';
+import { getLatestDeviceMetrics } from '../devices/device-metrics.ts';
+import { buildDeviceCenter, type DeviceCenterView } from '../devices/device-center.ts';
+import { readDeviceStatuses, resolveDeviceStatusKey, writeDeviceStatus, type DeviceProjectStatus, type DeviceStatusPayload, type DeviceStatusRead } from '../devices/device-status.ts';
 import { countConflicts, countHeldIncoming, countTrash, listConflicts, listTrash, readHeldIncoming, readSyncIndex, removeTrashEntry, syncDataDir, type ConflictEntry } from './sync-store.ts';
 
 /** جهاز كما يظهر في صفحة المزامنة */
@@ -33,6 +37,8 @@ export interface SyncDeviceView {
   lastSeenAt?: string;
   syncFormat?: number;
   isThisDevice: boolean;
+  /** 5.0.0: الملف مختوم ولا مفتاح هنا لفكه (الاسم والإصدار غير معروفين) */
+  locked?: boolean;
 }
 
 /**
@@ -63,33 +69,37 @@ export interface SyncStatusView {
 }
 
 /**
- * Hint بالعربي: دالة قراءة ملفات حالة الأجهزة على مجلد المزامنة.
+ * Hint بالعربي: مفتاح حالة الأجهزة لسياق المزامنة: من الخزنة المفتوحة، وإلا النسخة المحلية لمفتاح المعرفة على هذا الجهاز.
  */
-function readDevices(ctx: SyncContext): SyncDeviceView[] {
-  const dir = path.join(ctx.syncRoot, 'devices');
-  if (!fs.existsSync(dir)) return [];
-  const out: SyncDeviceView[] = [];
-  for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith('.json')) continue;
-    const d = readJsonFileSafe<Partial<SyncDeviceView> | null>(path.join(dir, name), null);
-    if (!d || typeof d.deviceId !== 'string') continue;
-    out.push({
-      deviceId: d.deviceId,
-      deviceName: String(d.deviceName ?? d.deviceId),
-      platform: String(d.platform ?? ''),
-      appVersion: d.appVersion,
-      lastSeenAt: d.lastSeenAt,
-      syncFormat: d.syncFormat,
-      isThisDevice: d.deviceId === ctx.device.deviceId,
-    });
-  }
-  return out.sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
+export function deviceStatusKeyFor(ctx: SyncContext, vault: { dataKey: Buffer } | null | undefined): Buffer | null {
+  return resolveDeviceStatusKey(vault, path.join(ctx.dataDir, 'knowledge'));
+}
+
+/**
+ * Hint بالعربي: دالة قراءة ملفات حالة الأجهزة (5.0.0: مختومة، أو نصية من إصدار قديم) بصيغة صفحة المزامنة.
+ */
+export function toDeviceView(d: DeviceStatusRead, thisDeviceId: string): SyncDeviceView {
+  const s = d.status ?? {};
+  return {
+    deviceId: d.deviceId,
+    deviceName: String(s.deviceName ?? (d.source === 'locked' ? 'جهاز (حالته مشفّرة)' : d.deviceId)),
+    platform: String(s.platform ?? ''),
+    appVersion: s.appVersion,
+    lastSeenAt: d.lastSeenAt ?? s.lastSeenAt,
+    syncFormat: d.syncFormat ?? s.syncFormat,
+    isThisDevice: d.deviceId === thisDeviceId,
+    locked: d.source === 'locked' || undefined,
+  };
+}
+
+function readDevices(ctx: SyncContext, vault: { dataKey: Buffer } | null | undefined): SyncDeviceView[] {
+  return readDeviceStatuses(ctx.syncRoot, deviceStatusKeyFor(ctx, vault)).map((d) => toDeviceView(d, ctx.device.deviceId));
 }
 
 /**
  * Hint بالعربي: دالة حالة المزامنة الكاملة (بلا أي تعديل).
  */
-export function getSyncStatus(): SyncStatusView {
+export function getSyncStatus(vault: { dataKey: Buffer } | null = null): SyncStatusView {
   const settings = readSyncSettings();
   const dataDir = path.join(loadSystemConfig().paths.rootDir, 'Second-Brain-System', 'data');
   const device = readDeviceInfo(dataDir);
@@ -122,7 +132,7 @@ export function getSyncStatus(): SyncStatusView {
       trash: countTrash(ctx),
       heldOutgoing: index?.heldDeletes?.keys.length ?? 0,
       heldIncoming: countHeldIncoming(ctx),
-      devices: readDevices(ctx),
+      devices: readDevices(ctx, vault),
       problemAr: index ? undefined : 'لم يُرحَّل هذا الجهاز إلى المزامنة الجديدة بعد: افتح الخزنة بكلمة المرور الرئيسية فيتم ذلك تلقائياً.',
     };
   } catch (err) {
@@ -131,30 +141,91 @@ export function getSyncStatus(): SyncStatusView {
 }
 
 /**
- * Hint بالعربي: دالة كتابة ملف حالة هذا الجهاز في devices/ (لصفحة الأجهزة على كل جهاز).
+ * Hint بالعربي: مشاريع هذا الجهاز: كل مشروع مُراقَب، وهل مجلده موجود هنا، وآخر تغيير كود فيه.
  */
-export function writeDeviceStatusFile(ctx: SyncContext): void {
+export function listDeviceProjects(markers: Record<string, string>): DeviceProjectStatus[] {
+  return loadSystemConfig().watchedProjects.map((p) => {
+    let present = false;
+    try {
+      present = Boolean(p.path) && fs.statSync(p.path).isDirectory();
+    } catch {
+      present = false;
+    }
+    return { id: p.id, name: p.name, present, lastCodeChangeAt: markers[p.id] };
+  });
+}
+
+/**
+ * Hint بالعربي: دالة كتابة ملف حالة هذا الجهاز في devices/ (لمركز الأجهزة على كل جهاز).
+ *               5.0.0: مختوم بمفتاح حالة الأجهزة (قرار القائد 2026-12-12)، ومعه المقاييس والمشاريع وحالة الخزنة.
+ */
+export function buildDevicePayload(ctx: SyncContext, vault: { dataKey: Buffer } | null = null): DeviceStatusPayload {
   const index = readSyncIndex(ctx);
   const markers = readJsonFileSafe<Record<string, string>>(path.join(syncDataDir(ctx), 'code-markers.json'), {});
-  writeFileAtomic(
-    path.join(ctx.syncRoot, 'devices', `${toSafeFileName(ctx.device.deviceId, 'device')}.json`),
-    JSON.stringify(
-      {
-        ...ctx.device,
-        appVersion: readAppVersion(),
-        runningVersion: getRuntimeVersionStatus().runningVersion,
-        restartRequired: getRuntimeVersionStatus().restartRequired,
-        syncFormat: index ? 2 : 1,
-        lastSeenAt: new Date().toISOString(),
-        lastMergeAt: index?.lastMergeAt,
-        lastPublishAt: index?.lastPublishAt,
-        openConflicts: countConflicts(ctx),
-        projectCodeChanges: markers,
-      },
-      null,
-      2
-    )
-  );
+  const runtime = getRuntimeVersionStatus();
+  const payload: DeviceStatusPayload = {
+    ...ctx.device,
+    appVersion: readAppVersion(),
+    runningVersion: runtime.runningVersion,
+    restartRequired: runtime.restartRequired,
+    syncFormat: index ? 2 : 1,
+    lastSeenAt: new Date().toISOString(),
+    lastMergeAt: index?.lastMergeAt,
+    lastPublishAt: index?.lastPublishAt,
+    openConflicts: countConflicts(ctx),
+    vaultUnlocked: Boolean(vault),
+    projectCodeChanges: markers,
+    projects: listDeviceProjects(markers),
+    metrics: getLatestDeviceMetrics(),
+  };
+  return payload;
+}
+
+/**
+ * Hint بالعربي: دالة كتابة ملف حالة هذا الجهاز في devices/ (لمركز الأجهزة على كل جهاز).
+ *               5.0.0: مختوم بمفتاح حالة الأجهزة (قرار القائد 2026-12-12)، ومعه المقاييس والمشاريع وحالة الخزنة.
+ */
+export function writeDeviceStatusFile(ctx: SyncContext, vault: { dataKey: Buffer } | null = null): 'sealed' | 'heartbeat' | 'skipped' {
+  return writeDeviceStatus(ctx.syncRoot, buildDevicePayload(ctx, vault), deviceStatusKeyFor(ctx, vault));
+}
+
+/**
+ * Hint بالعربي: دالة مركز الأجهزة: هذا الجهاز حياً، والأجهزة الأخرى من ملفات حالتها (إن كانت المزامنة جاهزة).
+ *               والمزامنة مطفأة: هذا الجهاز وحده، مع سبب ذلك.
+ */
+export function getDeviceCenter(vault: { dataKey: Buffer } | null): DeviceCenterView & { syncReady: boolean; problemAr?: string } {
+  const ctx = buildSyncContext();
+  if (ctx && fs.existsSync(ctx.syncRoot)) {
+    const view = buildDeviceCenter(readDeviceStatuses(ctx.syncRoot, deviceStatusKeyFor(ctx, vault)), buildDevicePayload(ctx, vault));
+    return { ...view, syncReady: true };
+  }
+  const dataDir = path.join(loadSystemConfig().paths.rootDir, 'Second-Brain-System', 'data');
+  const device = readDeviceInfo(dataDir) ?? { deviceId: 'this-device', deviceName: os.hostname(), platform: process.platform };
+  const markers = readJsonFileSafe<Record<string, string>>(path.join(dataDir, 'sync', 'code-markers.json'), {});
+  const runtime = getRuntimeVersionStatus();
+  const self: DeviceStatusPayload = {
+    ...device,
+    appVersion: readAppVersion(),
+    runningVersion: runtime.runningVersion,
+    restartRequired: runtime.restartRequired,
+    lastSeenAt: new Date().toISOString(),
+    vaultUnlocked: Boolean(vault),
+    projects: listDeviceProjects(markers),
+    metrics: getLatestDeviceMetrics(),
+  };
+  return { ...buildDeviceCenter([], self), syncReady: false, problemAr: getSyncStatus(vault).problemAr ?? 'المزامنة غير جاهزة: الأجهزة الأخرى لا تظهر هنا.' };
+}
+
+/**
+ * Hint بالعربي: دالة كتابة حالة الجهاز الآن (بعد أول قياس عند التشغيل). لا ترمي أبداً.
+ */
+export function refreshDeviceStatusNow(vault: { dataKey: Buffer } | null): void {
+  try {
+    const ctx = buildSyncContext();
+    if (ctx) writeDeviceStatusFile(ctx, vault);
+  } catch {
+    // لا شيء: الدورة التالية تكتبها
+  }
 }
 
 function describeCycle(r: SyncCycleResult): string {
@@ -179,7 +250,7 @@ export function syncOnUnlock(vault: UnlockedVault): { imported: boolean; message
   if (stale) return { imported: false, messageAr: `⏸️ ${stale}` };
   try {
     const r = runSyncCycle(ctx, vault);
-    writeDeviceStatusFile(ctx);
+    writeDeviceStatusFile(ctx, vault);
     const message = describeCycle(r);
     return { imported: false, messageAr: message ? `🔄 ${message}` : undefined };
   } catch (err) {
@@ -200,7 +271,7 @@ export function syncTick(activeVault: UnlockedVault | null): void {
   // تُكتب حالة الجهاز فقط، فترى الأجهزة الأخرى أنه يحتاج إعادة تشغيل.
   if (describeRestartRequired()) {
     try {
-      writeDeviceStatusFile(ctx);
+      writeDeviceStatusFile(ctx, activeVault);
     } catch {
       // لا شيء
     }
@@ -215,7 +286,7 @@ export function syncTick(activeVault: UnlockedVault | null): void {
     } else if (readSyncIndex(ctx)) {
       lockLegacyClients(ctx);
     }
-    writeDeviceStatusFile(ctx);
+    writeDeviceStatusFile(ctx, activeVault);
   } catch (err) {
     const reasonAr = describeSyncIoError(err);
     logSystemInfo('Sync', `المزامنة الدورية: ${reasonAr}`);
@@ -246,7 +317,7 @@ export function syncNow(vault: UnlockedVault): { messageAr: string } {
     if (stale) throw new Error(stale);
     const ctx = requireCtx();
     const r = runSyncCycle(ctx, vault);
-    writeDeviceStatusFile(ctx);
+    writeDeviceStatusFile(ctx, vault);
     return { messageAr: describeCycle(r) || '✅ كل شيء مُزامَن: لا تغييرات جديدة هنا أو على الأجهزة الأخرى.' };
   });
 }

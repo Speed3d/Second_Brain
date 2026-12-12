@@ -45,6 +45,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   'inbox-view.js': 'text/javascript; charset=utf-8', // 4.5.0: صندوق الوارد
   'alerts-view.js': 'text/javascript; charset=utf-8', // 4.6.0: التنبيهات
   'reports-view.js': 'text/javascript; charset=utf-8', // 4.7.0: التقارير
+  'devices-view.js': 'text/javascript; charset=utf-8', // 5.0.0: مركز الأجهزة
   'icon.svg': 'image/svg+xml',
 };
 

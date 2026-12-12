@@ -15,6 +15,7 @@ import * as path from 'node:path';
 import { readJsonFileSafe, writeFileAtomic } from '../../shared/file-helpers.ts';
 import type { ProjectScanReport, WatchedProjectConfig } from '../../shared/types.ts';
 import { buildSyncContext } from './sync-context.ts';
+import { readDeviceStatuses, resolveDeviceStatusKey } from '../devices/device-status.ts';
 
 /**
  * Hint بالعربي: دالة حساب علامة آخر تغيير في كود المشروع على هذا الجهاز (بالمللي ثانية، 0 إن لم تُعرف).
@@ -48,22 +49,24 @@ export function saveCodeChangeMarker(dataDir: string, projectId: string, markerM
  *               نعم إن كانت المزامنة مطفأة، أو لم يُبلّغ أي جهاز آخر عن تغيير أحدث في كود المشروع.
  *               syncRoot و myDeviceId للاختبارات فقط.
  */
-export function isGeneratedDocsOwner(projectId: string, myMarkerMs: number, opts: { syncRoot?: string; myDeviceId?: string } = {}): boolean {
+export function isGeneratedDocsOwner(projectId: string, myMarkerMs: number, opts: { syncRoot?: string; myDeviceId?: string; dsk?: Buffer | null; vault?: { dataKey: Buffer } | null } = {}): boolean {
   let syncRoot = opts.syncRoot;
   let myDeviceId = opts.myDeviceId;
+  let dsk = opts.dsk ?? null;
   if (!syncRoot) {
     const ctx = buildSyncContext();
     if (!ctx) return true;
     syncRoot = ctx.syncRoot;
     myDeviceId = ctx.device.deviceId;
+    dsk = opts.dsk !== undefined ? opts.dsk : resolveDeviceStatusKey(opts.vault, path.join(ctx.dataDir, 'knowledge'));
   }
-  const dir = path.join(syncRoot, 'devices');
-  if (!fs.existsSync(dir)) return true;
-  for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith('.json')) continue;
-    const d = readJsonFileSafe<{ deviceId?: string; projectCodeChanges?: Record<string, string> } | null>(path.join(dir, name), null);
-    if (!d || d.deviceId === myDeviceId) continue;
-    const theirs = d.projectCodeChanges?.[projectId] ? Date.parse(d.projectCodeChanges[projectId]) : 0;
+  // 5.0.0: ملفات الحالة مختومة. وجهاز آخر لا نقرأ حالته (لا مفتاح هنا) ← لا نكتب الوثائق المولّدة
+  // (الأمان من تعارض ISS-026)، فتُكتب عند توفر المفتاح (فتح الخزنة أو النسخة المحلية).
+  for (const d of readDeviceStatuses(syncRoot, dsk)) {
+    if (d.deviceId === myDeviceId) continue;
+    if (d.source === 'locked') return false;
+    const changes = d.status?.projectCodeChanges;
+    const theirs = changes?.[projectId] ? Date.parse(changes[projectId]) : 0;
     if (Number.isFinite(theirs) && theirs > myMarkerMs) return false;
   }
   return true;

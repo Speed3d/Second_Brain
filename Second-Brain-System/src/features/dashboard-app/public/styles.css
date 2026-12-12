@@ -607,3 +607,22 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .report-figure { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .report-figure strong { font-size: 1.4rem; color: var(--cyan); }
 .report-ai-text h3, .report-ai-text h4 { margin: 10px 0 4px; }
+
+/* 5.0.0: مركز الأجهزة */
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 12px 0; }
+.device-card { text-align: start; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; border-color: var(--green); }
+.device-card + .device-card { margin-top: 0; }
+.device-card p { margin: 0; }
+.device-card.is-offline { border-color: var(--line); filter: grayscale(1); opacity: 0.7; }
+.device-card.is-open { box-shadow: 0 0 0 2px var(--cyan); }
+.device-card:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.device-page h3 { margin: 14px 0 4px; font-size: 0.95rem; }
+.table-scroll { overflow-x: auto; }
+.device-matrix { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin-top: 8px; }
+.device-matrix th, .device-matrix td { border: 1px solid var(--line); padding: 6px 10px; text-align: center; }
+.device-matrix tbody th { text-align: start; font-weight: 500; }
+.device-map { width: 100%; max-width: 640px; display: block; margin: 14px auto 0; direction: ltr; } /* مواضع النص فيزيائية، والعربية تُعرض داخل كل نص */
+.device-map .map-link { stroke: var(--green); stroke-width: 1.5; opacity: 0.7; }
+.device-map .map-link.is-offline { stroke: var(--muted); opacity: 0.4; stroke-dasharray: 4 4; }
+.device-map .map-label { fill: currentColor; font-size: 13px; }
+.device-map .map-label.is-offline { fill: var(--muted); }

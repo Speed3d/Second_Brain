@@ -155,6 +155,10 @@
     │   │   │   └── 📄 bridge-service.ts        # الهوية من --agent، ودورة الحياة، والنمطان (أ) و (ب)، والاعتماد للقائد وحده
     │   │   ├── 📁 conversations\
     │   │   │   └── 📄 conversation-store.ts    # حفظ المحادثات مشفّرة (العائلية بالمفتاح العائلي)، الفتح والحذف، ونقلها بعد الترقية
+    │   │   ├── 📁 devices\                    # المرحلة 5: مركز الأجهزة (5.0.0)
+    │   │   │   ├── 📄 device-metrics.ts        # المقاييس كل دقيقتين: المعالج والذاكرة والتخزين و nvidia-smi وحرارة المعالج و Ollama والصوت
+    │   │   │   ├── 📄 device-status.ts         # ملف الحالة على Drive مختوماً بمفتاح حالة الأجهزة (HKDF من KK)، وإشارة الحياة بلا مفتاح
+    │   │   │   └── 📄 device-center.ts         # البطاقات (يعمل خلال 6 دقائق) وجدول المشاريع × الأجهزة (دالة نقية)
     │   │   ├── 📁 sync\                       # المزامنة بين الأجهزة (2.0: الكتابة من كل الأجهزة)
     │   │   │   ├── 📄 hlc.ts                   # العدّاد الذكي: ترتيب التغييرات بلا اعتماد على ساعة الجهاز
     │   │   │   ├── 📄 records.ts               # تفكيك البيانات إلى سجلات، وتطبيقها كمعاملة واحدة
@@ -174,8 +178,8 @@
     │   │       ├── 📄 desktop-server.ts        # الموجّه على 127.0.0.1 + طبقات الحماية + تشغيل المراقب
     │   │       ├── 📄 http-utils.ts            # الرد، حد الطلب، الكوكيز، Host/CSRF، رؤوس الأمان
     │   │       ├── 📄 session-manager.ts       # جلسة الخزنة، القفل التلقائي، تأخير المحاولات
-    │   │       ├── 📁 routes\                  # state، vault، project، memory، assistant، emergency، portal (بوابة العائلة)، auth (قياس Passkeys والدخول بها)، mcp (أدوات MCP وسجلها)، maintenance، conversation، voice، sync، knowledge (المعرفة، للقائد وحده)، و bridge (جسر الوكلاء، للقائد وحده)، و task (المهام والأهداف، للقائد وحده)، و inbox (صندوق الوارد، للقائد وحده)، و alert (التنبيهات وقواعد الأتمتة، للقائد وحده)، و report (التقارير، للقائد وحده)، و second-factor-gate (بوابة المصادقة الثنائية)
-    │   │       └── 📁 public\                  # index.html، styles.css، app.js، hologram.js، graph-view.js (مخطط المعرفة بالقوى، بلا مكتبة)، agent-bridge-view.js (لوحة جسر الوكلاء)، tasks-view.js (قسم المهام: القائمة، واللوحة، والأهداف، والتطور، والإنجازات)، inbox-view.js (صفحة صندوق الوارد)، alerts-view.js (التنبيهات وبطاقة القواعد)، reports-view.js (التقارير وبطاقة الجدولة و«🧠 تحليل شامل» للوكلاء)، icon.svg (CSP صارمة: الملفات المسموحة في STATIC_ASSETS)
+    │   │       ├── 📁 routes\                  # state، vault، project، memory، assistant، emergency، portal (بوابة العائلة)، auth (قياس Passkeys والدخول بها)، mcp (أدوات MCP وسجلها)، maintenance، conversation، voice، sync، knowledge (المعرفة، للقائد وحده)، و bridge (جسر الوكلاء، للقائد وحده)، و task (المهام والأهداف، للقائد وحده)، و inbox (صندوق الوارد، للقائد وحده)، و alert (التنبيهات وقواعد الأتمتة، للقائد وحده)، و report (التقارير، للقائد وحده)، و device (مركز الأجهزة، للقائد وحده، 5.0.0)، و second-factor-gate (بوابة المصادقة الثنائية)
+    │   │       └── 📁 public\                  # index.html، styles.css، app.js، hologram.js، graph-view.js (مخطط المعرفة بالقوى، بلا مكتبة)، agent-bridge-view.js (لوحة جسر الوكلاء)، tasks-view.js (قسم المهام: القائمة، واللوحة، والأهداف، والتطور، والإنجازات)، inbox-view.js (صفحة صندوق الوارد)، alerts-view.js (التنبيهات وبطاقة القواعد)، reports-view.js (التقارير وبطاقة الجدولة و«🧠 تحليل شامل» للوكلاء)، devices-view.js (مركز الأجهزة: البطاقات وصفحة الجهاز وجدول المشاريع × الأجهزة ومخططه)، icon.svg (CSP صارمة: الملفات المسموحة في STATIC_ASSETS)
     │   │
     │   ├── 📁 shared\                          # [SHARED] لا يعتمد على أي طبقة أخرى
     │   │   ├── 📄 types.ts

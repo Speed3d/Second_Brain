@@ -46,7 +46,7 @@ export function rescanAllProjects(vault?: UnlockedVault | null): ProjectRescanSu
       // 2.0: الوثائق المولّدة يكتبها فقط الجهاز صاحب آخر تغيير في كود المشروع (قرار docs/11)
       const marker = computeCodeChangeMarker(project, report);
       saveCodeChangeMarker(path.join(config.paths.rootDir, 'Second-Brain-System', 'data'), project.id, marker);
-      if (!isGeneratedDocsOwner(project.id, marker)) {
+      if (!isGeneratedDocsOwner(project.id, marker, { vault: vault ?? null })) {
         return { id: project.id, name: project.name, critical: report.criticalFilesFound.length, secured: countSecuredFiles(report), trackedByGit: report.criticalFilesTrackedByGit ?? [], changes: [], docsOwnedElsewhere: true };
       }
       const { changes } = syncProjectWithChanges(project, report);

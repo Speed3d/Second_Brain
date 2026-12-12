@@ -76,7 +76,7 @@ export function getSyncRoutes(): RouteDefinition[] {
     {
       method: 'GET',
       path: '/api/sync/status',
-      handler: ({ res }) => sendJson(res, 200, { ...getSyncStatus(), suggestedFolders: detectDriveFolders() }),
+      handler: ({ res, session }) => sendJson(res, 200, { ...getSyncStatus(session?.vault ?? null), suggestedFolders: detectDriveFolders() }),
     },
     {
       method: 'POST',

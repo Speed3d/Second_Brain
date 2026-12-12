@@ -14,8 +14,10 @@ import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { loadSystemConfig, loadSystemConfigWithWarnings } from '../../core/config-manager.ts';
 import { startProjectWatcher } from '../project-indexer/project-watcher.ts';
-import { warmUpVoice } from '../voice/tts-service.ts';
-import { syncTick } from '../sync/sync-service.ts';
+import { detectTtsEngine, warmUpVoice } from '../voice/tts-service.ts';
+import { refreshDeviceStatusNow, syncTick } from '../sync/sync-service.ts';
+import { startDeviceMetricsCollector } from '../devices/device-metrics.ts';
+import { getDeviceRoutes } from './routes/device-routes.ts';
 import { installConsoleRedaction, logSystemError, logSystemInfo, rotateLogIfLarge } from '../../core/logger.ts';
 import { getRuntimeVersionStatus, requestServerRestart } from '../../core/runtime-version.ts';
 import { getFolderPermissionStatus, runStartupFolderPermissionCheck } from '../../core/folder-permissions.ts';
@@ -108,6 +110,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getConversationRoutes(),
     ...getVoiceRoutes(),
     ...getSyncRoutes(),
+    ...getDeviceRoutes(),
   ];
 }
 
@@ -229,6 +232,21 @@ if (process.argv[1] && process.argv[1].endsWith('desktop-server.ts')) {
       // المزامنة متعددة الكتابة (2.0): نشر ودمج التغييرات كل دقيقتين
       syncTick(peekActiveVault());
       setInterval(() => syncTick(peekActiveVault()), 2 * 60 * 1000).unref();
+      // 5.0.0: مقاييس الجهاز كل دقيقتين (المعالج والذاكرة والتخزين والكرت و Ollama والصوت)، وتُكتب الحالة بعد أول قياس
+      startDeviceMetricsCollector(
+        () => {
+          const c = loadSystemConfig();
+          return {
+            ollamaEndpoint: c.aiConfig.ollamaEndpoint,
+            diskPath: c.paths.rootDir,
+            voice: async () => {
+              const t = await detectTtsEngine();
+              return { engine: t.engine, xttsState: t.workerState };
+            },
+          };
+        },
+        () => refreshDeviceStatusNow(peekActiveVault())
+      );
       console.log('');
     })
     .catch((err) => {

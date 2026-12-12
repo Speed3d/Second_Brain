@@ -333,13 +333,3 @@ export function publishSnapshot(
   return { published: true, version };
 }
 
-/**
- * Hint بالعربي: دالة كتابة ملف حالة هذا الجهاز في devices/ (آخر ظهور، الإصدار، المنصة) — لصفحة «أجهزتي» لاحقاً.
- */
-export function writeDeviceStatus(ctx: SyncContext, appVersion: string): void {
-  const state = readLocalSyncState(ctx);
-  writeFileAtomic(
-    path.join(ctx.syncRoot, 'devices', `${toSafeFileName(ctx.device.deviceId, 'device')}.json`),
-    JSON.stringify({ ...ctx.device, appVersion, lastSeenAt: new Date().toISOString(), baseVersion: state.baseVersion }, null, 2)
-  );
-}

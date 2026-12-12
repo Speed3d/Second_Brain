@@ -203,6 +203,7 @@
     if (view === 'inbox') loadInboxView();
     if (view === 'alerts') loadAlertsView();
     if (view === 'reports') loadReportsView();
+    if (view === 'devices') loadDevicesView();
     if (view === 'sync') loadSync();
     if (view === 'knowledge') loadKnowledgeView();
     if (view === 'knowledge') loadKnowledge();
@@ -1018,6 +1019,7 @@
       // ISS-064 (درسه): كل صفحة للقائد تُعاد هنا عند معرفة حالة الخزنة
       if (state.view === 'alerts') loadAlertsView();
       if (state.view === 'reports') loadReportsView();
+      if (state.view === 'devices') loadDevicesView();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
@@ -1568,6 +1570,28 @@
     }
     try {
       await tasksUi.view.load();
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
+  }
+
+  // ===================== 5.0.0: «🖥️ الأجهزة» =====================
+  const devicesUi = { view: null };
+
+  async function loadDevicesView() {
+    const ok = isCommander();
+    showWhen($('#devicesBody'), ok);
+    showWhen($('#devicesLockedNote'), !ok);
+    if (!ok) {
+      if (devicesUi.view) devicesUi.view.clear();
+      return;
+    }
+    if (!devicesUi.view && window.SBDevicesView) {
+      devicesUi.view = window.SBDevicesView.create($('#devicesBody'), { el: el, api: api, button: button, toast: toast, busy: busy, formatDate: formatDateAr });
+    }
+    if (!devicesUi.view) return;
+    try {
+      await devicesUi.view.load();
     } catch (err) {
       toast('❌ ' + err.message, 'error');
     }

@@ -63,6 +63,7 @@ import { runAgentsTests } from './48-agents.test.ts';
 import { runAntigravityProviderTests } from './49-antigravity-provider.test.ts';
 import { runOllamaAgentLaunchTests } from './50-ollama-agent-launch.test.ts';
 import { runBridgeSyncTests } from './51-bridge-sync.test.ts';
+import { runDevicesTests } from './52-devices.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -328,6 +329,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '51. اختبارات مزامنة جسر الوكلاء (الدمج التلقائي المتماثل، واجتماع جسري جهازين، والقراءة المتزامنة بلا تعارض، وآخر ظهور باسم الجهاز، وأول قرار يبقى، والضوابط المختلفة تعارض حقيقي، والتحاق جهاز ثالث وملف وكيل Ollama عليه)',
       file: 'tests/51-bridge-sync.test.ts',
       runner: runBridgeSyncTests,
+    },
+    {
+      name: '52. اختبارات مركز الأجهزة (المقاييس بسكربت nvidia-smi وهمي وخادم Ollama وهمي، وملف الحالة المختوم بلا نص مكشوف وإشارة الحياة بلا مفتاح، ومفتاحه من الخزنة أو النسخة المحلية، والبطاقات وجدول المشاريع × الأجهزة، وملكية الوثائق المولّدة، والمسارات للقائد)',
+      file: 'tests/52-devices.test.ts',
+      runner: runDevicesTests,
     },
   ];
 
