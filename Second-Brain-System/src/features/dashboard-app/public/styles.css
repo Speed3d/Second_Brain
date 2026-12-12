@@ -626,3 +626,7 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .device-map .map-link.is-offline { stroke: var(--muted); opacity: 0.4; stroke-dasharray: 4 4; }
 .device-map .map-label { fill: currentColor; font-size: 13px; }
 .device-map .map-label.is-offline { fill: var(--muted); }
+
+/* 5.2.0: قائمة النماذج في المحادثة */
+.model-pick { justify-content: flex-start; margin-top: 6px; }
+.model-pick select { max-width: 340px; }

@@ -179,6 +179,51 @@ export function loadLocalEndpoint(value: unknown, fallback: string, warnings: st
 }
 
 /**
+ * Hint بالعربي: هل العنوان على هذا الجهاز أو في الشبكة المنزلية الخاصة؟ (5.2.0: مصادر النماذج)
+ *               يُقبل: localhost و 127.x و ::1، و 10.x و 172.16–31.x و 192.168.x، وأسماء ‎.local (Bonjour/mDNS).
+ */
+export function isLocalOrPrivateUrl(value: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  if (u.username || u.password || u.search || u.hash || (u.pathname && u.pathname !== '/')) return false;
+  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (h === 'localhost' || h === '::1') return true;
+  if (/^[a-z0-9][a-z0-9-]{0,62}\.local$/.test(h)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if ([m[1], m[2], m[3], m[4]].some((x) => Number(x) > 255)) return false;
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/**
+ * Hint بالعربي: دالة تنقية مصادر النماذج من الإعدادات: المعرّف والاسم والنوع والعنوان، ويُسقط غير الصالح بتحذير.
+ */
+export function normalizeModelSources(value: unknown, warnings: string[]): import('../shared/types.ts').ModelSourceConfig[] {
+  if (!Array.isArray(value)) return [];
+  const out: import('../shared/types.ts').ModelSourceConfig[] = [];
+  for (const raw of value.slice(0, 12)) {
+    const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const id = String(v.id ?? '');
+    const kind = v.kind === 'unsloth' ? 'unsloth' : v.kind === 'ollama' ? 'ollama' : null;
+    const url = String(v.url ?? '').replace(/\/+$/, '');
+    if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || !kind || !isLocalOrPrivateUrl(url) || out.some((s) => s.id === id)) {
+      warnings.push(`مصدر نماذج غير صالح أُسقط من الإعدادات: ${id || '؟'}`);
+      continue;
+    }
+    const label = String(v.label ?? '').trim().slice(0, 60) || id;
+    const keySecretId = typeof v.keySecretId === 'string' && /^MODEL-KEY-[a-z0-9-]{2,40}$/.test(v.keySecretId) ? v.keySecretId : undefined;
+    out.push({ id, label, kind, url, ...(keySecretId ? { keySecretId } : {}) });
+  }
+  return out;
+}
+
+/**
  * Hint بالعربي: دالة دمج الإعدادات المقروءة مع الافتراضية والتحقق من صحة كل حقل،
  *               فالقيمة غير الصالحة تُستبدل بالافتراضية بدل أن تعطّل البرنامج.
  *               المخرجات: الإعدادات النهائية + قائمة تحذيرات بالعربية.
@@ -278,6 +323,7 @@ export function normalizeSystemConfig(raw: Record<string, unknown>): { config: S
       apiKeysEnabled: ai.apiKeysEnabled === true,
       ollamaEndpoint: loadLocalEndpoint(ai.ollamaEndpoint, defaults.aiConfig.ollamaEndpoint, warnings),
       ollamaModel: str(ai.ollamaModel, defaults.aiConfig.ollamaModel),
+      modelSources: normalizeModelSources(ai.modelSources, warnings),
       requestTimeoutMs: Number.isFinite(timeout) && timeout >= 5000 ? timeout : defaults.aiConfig.requestTimeoutMs,
       voiceEnabled: bool(ai.voiceEnabled, defaults.aiConfig.voiceEnabled),
       voiceLang: str(ai.voiceLang, defaults.aiConfig.voiceLang),

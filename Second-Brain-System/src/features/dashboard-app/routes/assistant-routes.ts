@@ -12,7 +12,10 @@
  * ============================================================================
  */
 
-import { loadSystemConfig } from '../../../core/config-manager.ts';
+import { isLocalOrPrivateUrl, loadSystemConfig, readRawSettings, updateSystemSettings } from '../../../core/config-manager.ts';
+import { listModelSources, probeSource, sourceKeySecretId, LOCAL_OLLAMA_SOURCE_ID } from '../../assistant/model-sources.ts';
+import type { ModelSourceConfig } from '../../../shared/types.ts';
+import { assertSettingsAuth } from './state-routes.ts';
 import { logSystemInfo } from '../../../core/logger.ts';
 import type { AIProviderId } from '../../../shared/types.ts';
 import { askSecondBrainAssistant } from '../../assistant/assistant-engine.ts';
@@ -55,11 +58,18 @@ export function readAssistantInput(body: Record<string, unknown>): {
   mode: 'commander' | 'wife_emergency';
   history: unknown;
   conversationId?: string;
+  modelChoice?: { sourceId: string; model: string } | null;
 } {
   const question = readString(body, 'question', 8000).trim();
   if (!question) throw new HttpError(400, 'يرجى كتابة السؤال.');
   const conversationId = typeof body.conversationId === 'string' && /^[a-z0-9-]{8,64}$/.test(body.conversationId) ? body.conversationId : undefined;
-  return { question, mode: body.mode === 'wife_emergency' ? 'wife_emergency' : 'commander', history: body.history, conversationId };
+  // 5.2.0: نموذج مثبّت من قائمة المحادثة (المعرّف بالحروف المسموحة، واسم النموذج بلا محارف تحكم)
+  const mc = (body.modelChoice && typeof body.modelChoice === 'object' ? body.modelChoice : null) as { sourceId?: unknown; model?: unknown } | null;
+  const modelChoice =
+    mc && typeof mc.sourceId === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(mc.sourceId) && typeof mc.model === 'string' && /^[\w.:/@+-]{1,160}$/.test(mc.model)
+      ? { sourceId: mc.sourceId, model: mc.model }
+      : null;
+  return { question, mode: body.mode === 'wife_emergency' ? 'wife_emergency' : 'commander', history: body.history, conversationId, modelChoice };
 }
 
 /**
@@ -69,7 +79,7 @@ export function readAssistantInput(body: Record<string, unknown>): {
 export function saveAssistantTurn(
   session: RouteContext['session'],
   input: ReturnType<typeof readAssistantInput>,
-  reply: { answerAr: string; providerUsed: AIProviderId; model: string }
+  reply: { answerAr: string; providerUsed: AIProviderId; model: string; sourceLabel?: string }
 ): string | null {
   if (!session) return null;
   // 3.9.8 (ISS-051): الجلسة قُرئت قبل انتظار المزوّد؛ إن قُفلت أو استُبدلت أثناءه فلا يُكتب بها شيء
@@ -89,6 +99,7 @@ export function saveAssistantTurn(
       answer: reply.answerAr,
       providerUsed: reply.providerUsed,
       model: reply.model,
+      source: reply.sourceLabel,
     });
   } catch (err) {
     logSystemInfo('Conversations', `تعذر حفظ المحادثة: ${err instanceof Error ? err.message : String(err)}`);
@@ -136,7 +147,7 @@ export function getAssistantRoutes(): RouteDefinition[] {
       handler: async ({ res, body, session }) => {
         const input = readAssistantInput(body);
         assertAssistantModeAllowed(session, input.mode);
-        const reply = await askSecondBrainAssistant(input.question, input.mode, { history: input.history, vault: session?.vault });
+        const reply = await askSecondBrainAssistant(input.question, input.mode, { history: input.history, vault: session?.vault, modelChoice: input.modelChoice });
         const conversationId = saveAssistantTurn(session, input, reply);
         sendJson(res, 200, { ...reply, conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(session, conversationId), suggestedTasks: suggestedTasksFor(session, input.mode, input.question, reply.answerAr) });
       },
@@ -162,12 +173,13 @@ export function getAssistantRoutes(): RouteDefinition[] {
             history: input.history,
             vault: ctx.session?.vault,
             signal: controller.signal,
+            modelChoice: input.modelChoice,
             onDelta: (text) => writeSseEvent(ctx, 'delta', { text }),
             onReset: () => writeSseEvent(ctx, 'reset', {}),
           });
           const conversationId = saveAssistantTurn(ctx.session, input, reply);
           // 4.1.0: معرّفات العُقد التي استند إليها الرد (وضع القائد وحده، وإلا فارغة)، لزر «في المخطط»
-          writeSseEvent(ctx, 'done', { providerUsed: reply.providerUsed, model: reply.model, attempts: reply.attempts, referencedKnowledge: reply.referencedKnowledge ?? [], conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(ctx.session, conversationId), suggestedTasks: suggestedTasksFor(ctx.session, input.mode, input.question, reply.answerAr) });
+          writeSseEvent(ctx, 'done', { providerUsed: reply.providerUsed, model: reply.model, sourceLabel: reply.sourceLabel ?? null, pinnedNoticeAr: reply.pinnedNoticeAr ?? null, attempts: reply.attempts, referencedKnowledge: reply.referencedKnowledge ?? [], conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(ctx.session, conversationId), suggestedTasks: suggestedTasksFor(ctx.session, input.mode, input.question, reply.answerAr) });
         } catch (err) {
           writeSseEvent(ctx, 'error', { error: err instanceof Error ? err.message : 'حدث خطأ غير متوقع' });
         }
@@ -235,6 +247,78 @@ export function getAssistantRoutes(): RouteDefinition[] {
           notesForWifeAr: 'مفتاح تقني يشغّل المساعد الذكي. لا تشاركيه مع أحد.',
         });
         sendJson(res, 200, { ok: true, messageAr: `🔒 تم حفظ مفتاح ${provider} مشفراً داخل الخزنة.` });
+      },
+    },
+    {
+      // 5.2.0: قائمة النماذج في المحادثة: كل مصدر وحالته ونماذجه (تُفحص كل 15 ثانية من الواجهة)
+      method: 'GET',
+      path: '/api/assistant/models',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: async ({ res, session }) => {
+        const sources = listModelSources(loadSystemConfig(), session!.vault.secrets);
+        sendJson(res, 200, { sources: await Promise.all(sources.map((s) => probeSource(s))) });
+      },
+    },
+    {
+      // 5.2.0: إضافة مصدر أو تعديله (بكلمة المرور الرئيسية). مفتاح Unsloth يُحفظ في الخزنة لا في الإعدادات
+      method: 'POST',
+      path: '/api/assistant/sources/save',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, body, session }) => {
+        assertSettingsAuth(session);
+        const kind = body.kind === 'unsloth' ? 'unsloth' : body.kind === 'ollama' ? 'ollama' : null;
+        if (!kind) throw new HttpError(400, 'النوع يجب أن يكون Ollama أو Unsloth Studio.');
+        const label = readString(body, 'label', 60).trim();
+        if (!label) throw new HttpError(400, 'اكتب اسماً للمصدر (مثل «MacBook»).');
+        const url = readString(body, 'url', 200).trim().replace(/\/+$/, '');
+        if (!isLocalOrPrivateUrl(url)) throw new HttpError(400, 'العنوان يجب أن يكون على هذا الجهاز أو في شبكة البيت (192.168.x أو 10.x أو 172.16–31.x أو اسم ‎.local)، مثل http://192.168.1.20:11434. والوصول من خارج البيت يأتي مع Cloudflare.');
+        const requested = readString(body, 'id', 40).trim();
+        const id = requested || `${kind}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'source'}-${Date.now().toString(36).slice(-4)}`;
+        if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || id === LOCAL_OLLAMA_SOURCE_ID) throw new HttpError(400, 'معرّف المصدر غير صالح.');
+        const raw = readRawSettings() as { aiConfig?: Record<string, unknown> };
+        const list = (Array.isArray(raw.aiConfig?.modelSources) ? raw.aiConfig!.modelSources : []) as ModelSourceConfig[];
+        const others = list.filter((x) => x && x.id !== id);
+        if (!list.some((x) => x && x.id === id) && others.length >= 12) throw new HttpError(400, 'الحد 12 مصدراً.');
+        const entry: ModelSourceConfig = { id, label, kind, url };
+        if (kind === 'unsloth') {
+          const key = readString(body, 'apiKey', 300).trim();
+          const secretId = sourceKeySecretId(id);
+          if (key) {
+            if (!/^[\x21-\x7e]{8,300}$/.test(key)) throw new HttpError(400, 'المفتاح غير صالح (انسخه كما يظهر في Unsloth Studio).');
+            upsertVaultSecret(session!.vault, {
+              id: secretId,
+              category: 'api_key',
+              title: `مفتاح Unsloth Studio (${label})`,
+              secretValue: key,
+              notesForCommanderAr: 'يستعمله المساعد للنماذج على Unsloth Studio، ولا يُقرأ إلا والخزنة مفتوحة.',
+              notesForWifeAr: 'مفتاح تقني لنماذج الذكاء على الجهاز. لا تشاركيه مع أحد.',
+            });
+          } else if (!session!.vault.secrets.some((x) => x.id === secretId)) {
+            throw new HttpError(400, 'أدخل مفتاح Unsloth Studio (Studio ← الإعدادات ← API ← Create).');
+          }
+          entry.keySecretId = secretId;
+        }
+        updateSystemSettings({ aiConfig: { ...(raw.aiConfig ?? {}), modelSources: [...others, entry] } });
+        sendJson(res, 200, { ok: true, id, messageAr: `✅ حُفظ المصدر «${label}»${kind === 'unsloth' ? '، ومفتاحه مشفّر في الخزنة' : ''}. يظهر في قائمة النماذج بالمحادثة.` });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/assistant/sources/delete',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, body, session }) => {
+        assertSettingsAuth(session);
+        const id = readString(body, 'id', 40).trim();
+        const raw = readRawSettings() as { aiConfig?: Record<string, unknown> };
+        const list = (Array.isArray(raw.aiConfig?.modelSources) ? raw.aiConfig!.modelSources : []) as ModelSourceConfig[];
+        const found = list.find((x) => x && x.id === id);
+        if (!found) throw new HttpError(404, 'المصدر غير موجود.');
+        if (found.keySecretId) deleteVaultSecret(session!.vault, found.keySecretId);
+        updateSystemSettings({ aiConfig: { ...(raw.aiConfig ?? {}), modelSources: list.filter((x) => x && x.id !== id) } });
+        sendJson(res, 200, { ok: true, messageAr: `🗑️ حُذف المصدر «${found.label}»${found.keySecretId ? ' ومفتاحه من الخزنة' : ''}.` });
       },
     },
   ];

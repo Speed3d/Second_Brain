@@ -23,6 +23,7 @@ import { buildKnowledgeContextForAssistant } from '../knowledge/knowledge-query.
 import { deriveKnowledgeKey, readKnowledgeGraph } from '../knowledge/knowledge-store.ts';
 import type { ChatTurn } from './providers/provider-types.ts';
 import { buildProviders, resolveProviderKeys, runProvidersWithFallback, type ProviderAttempt } from './providers/provider-registry.ts';
+import { buildSourceProvider, listModelSources } from './model-sources.ts';
 
 export { buildDeterministicKnowledgeResponse } from './providers/local-knowledge-provider.ts';
 
@@ -42,6 +43,8 @@ export interface AskAssistantOptions {
   onDelta?: (text: string) => void;
   onReset?: () => void;
   signal?: AbortSignal;
+  /** 5.2.0: نموذج مثبّت من قائمة المحادثة (مصدر ونموذج). إن لم يتح يُكمل الترتيب العادي مع تنبيه */
+  modelChoice?: { sourceId: string; model: string } | null;
 }
 
 /**
@@ -55,6 +58,10 @@ export interface AssistantReply {
   /** 4.0.4: عُقد المعرفة التي أُعطيت للمساعد في هذا السؤال */
   referencedKnowledge?: string[];
   attempts: ProviderAttempt[];
+  /** 5.2.0: المصدر الذي أجاب حين اختير نموذج مثبّت (مثل «Ollama · MacBook (qwen3:4b)») */
+  sourceLabel?: string;
+  /** 5.2.0: النموذج المثبّت لم يتح فأجاب غيره */
+  pinnedNoticeAr?: string;
 }
 
 /**
@@ -227,6 +234,16 @@ export async function askSecondBrainAssistant(
     projectReports: reports,
     memoryCount: memories.length,
   });
+  // 5.2.0: النموذج المثبّت من قائمة المحادثة يُجرَّب أولاً، ثم الترتيب العادي
+  let pinned: { label: string } | null = null;
+  if (options.modelChoice) {
+    const source = listModelSources(config, options.vault?.secrets ?? []).find((s) => s.id === options.modelChoice!.sourceId);
+    if (source) {
+      const provider = buildSourceProvider(source, options.modelChoice.model, config.aiConfig.requestTimeoutMs ?? 120000);
+      providers.unshift(provider);
+      pinned = { label: provider.labelAr };
+    }
+  }
 
   const history = sanitizeHistory(options.history);
   const messages: ChatTurn[] = [...history, { role: 'user', content: redactSecrets(question).text }];
@@ -254,10 +271,13 @@ export async function askSecondBrainAssistant(
   );
 
   logSystemInfo('Assistant', `أجاب المزوّد (${result.providerUsed}) في وضع (${mode}).`);
+  const pinnedFailed = pinned && result.providerIndex !== 0 ? result.attempts.find((a) => a.providerId !== 'local' && !a.ok) : null;
   return {
     answerAr: result.text,
     providerUsed: result.providerUsed,
     model: result.model,
+    ...(pinned && result.providerIndex === 0 ? { sourceLabel: pinned.label } : {}),
+    ...(pinned && result.providerIndex !== 0 ? { pinnedNoticeAr: `📌 «${pinned.label}» غير متاح الآن${pinnedFailed?.messageAr ? ` (${pinnedFailed.messageAr})` : ''}، فأجاب غيره.` } : {}),
     referencedProjects: config.watchedProjects.map((p) => p.name),
     referencedKnowledge: knowledge.nodeIds,
     attempts: result.attempts,

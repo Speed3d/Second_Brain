@@ -35,6 +35,8 @@ export interface StoredMessage {
   at: string;
   providerUsed?: AIProviderId;
   model?: string;
+  /** 5.2.0: المصدر حين اختير نموذج مثبّت (مثل «Ollama · MacBook (qwen3:4b)») */
+  source?: string;
 }
 
 /**
@@ -156,6 +158,7 @@ export function appendConversationTurn(
     answer: string;
     providerUsed?: AIProviderId;
     model?: string;
+    source?: string;
   }
 ): string {
   if (!allowedModesFor(vault).includes(input.mode)) throw new Error('لا تملك هذه الجلسة صلاحية حفظ هذا النوع من المحادثات.');
@@ -173,7 +176,7 @@ export function appendConversationTurn(
   }
   conv.messages.push(
     { role: 'user', content: input.question.slice(0, MAX_MESSAGE_CHARS), at: now },
-    { role: 'assistant', content: input.answer.slice(0, MAX_MESSAGE_CHARS), at: now, providerUsed: input.providerUsed, model: input.model }
+    { role: 'assistant', content: input.answer.slice(0, MAX_MESSAGE_CHARS), at: now, providerUsed: input.providerUsed, model: input.model, ...(input.source ? { source: input.source.slice(0, 120) } : {}) }
   );
   if (conv.messages.length > MAX_MESSAGES) conv.messages = conv.messages.slice(-MAX_MESSAGES);
   writeConversation(conv, vault);

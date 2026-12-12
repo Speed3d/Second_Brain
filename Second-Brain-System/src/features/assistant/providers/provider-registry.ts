@@ -103,7 +103,7 @@ export async function runProvidersWithFallback(
   providers: AIProvider[],
   request: ProviderChatRequest,
   handlers: { onDelta?: (text: string) => void; onReset?: () => void; onProviderStart?: (p: AIProvider) => void } = {}
-): Promise<{ text: string; providerUsed: AIProviderId; model: string; attempts: ProviderAttempt[] }> {
+): Promise<{ text: string; providerUsed: AIProviderId; model: string; attempts: ProviderAttempt[]; providerLabel: string; providerIndex: number }> {
   const attempts: ProviderAttempt[] = [];
   for (const provider of providers) {
     if (request.signal?.aborted) break;
@@ -111,7 +111,7 @@ export async function runProvidersWithFallback(
       attempts.push({ providerId: provider.id, ok: false, skipped: true, messageAr: 'غير مهيّأ' });
       continue;
     }
-    if (provider.id === 'ollama' || provider.id === 'claude-cli') {
+    if (provider.id === 'ollama' || provider.id === 'claude-cli' || provider.id === 'unsloth') {
       const availability = await provider.checkAvailability(request.signal);
       if (!availability.ok) {
         attempts.push({ providerId: provider.id, ok: false, skipped: true, messageAr: availability.reasonAr });
@@ -126,7 +126,7 @@ export async function runProvidersWithFallback(
         handlers.onDelta?.(piece);
       });
       attempts.push({ providerId: provider.id, ok: true });
-      return { text: result.text, providerUsed: provider.id, model: result.model, attempts };
+      return { text: result.text, providerUsed: provider.id, model: result.model, attempts, providerLabel: provider.labelAr, providerIndex: providers.indexOf(provider) };
     } catch (err) {
       const message = err instanceof ProviderError || err instanceof Error ? err.message : String(err);
       attempts.push({ providerId: provider.id, ok: false, messageAr: message });

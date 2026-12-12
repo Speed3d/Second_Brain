@@ -49,6 +49,8 @@ export interface SystemBrandingConfig {
     apiKeysEnabled?: boolean;
     ollamaEndpoint: string;
     ollamaModel: string;
+    /** 5.2.0: مصادر نماذج إضافية (Ollama على جهاز آخر في البيت، و Unsloth Studio بمفتاحه في الخزنة). خاصة بالجهاز */
+    modelSources?: ModelSourceConfig[];
     requestTimeoutMs?: number;
     voiceEnabled: boolean;
     voiceLang: string;
@@ -84,7 +86,19 @@ export interface SystemBrandingConfig {
 /**
  * Hint بالعربي: معرّفات مزوّدي الذكاء الاصطناعي المدعومين.
  */
-export type AIProviderId = 'claude-cli' | 'antigravity-cli' | 'claude' | 'gemini' | 'ollama' | 'local';
+export type AIProviderId = 'claude-cli' | 'antigravity-cli' | 'claude' | 'gemini' | 'ollama' | 'unsloth' | 'local';
+
+/** 5.2.0: مصدر نماذج إضافي (قرار القائد 2026-12-12: Ollama و Unsloth Studio) */
+export interface ModelSourceConfig {
+  /** معرّف قصير [a-z0-9-] */
+  id: string;
+  label: string;
+  kind: 'ollama' | 'unsloth';
+  /** http(s) على هذا الجهاز أو عنوان خاص في الشبكة المنزلية */
+  url: string;
+  /** Unsloth: معرّف سرّ المفتاح في الخزنة (لا المفتاح نفسه) */
+  keySecretId?: string;
+}
 
 /**
  * Hint بالعربي: حقول الهوية فقط (تُحفظ في branding.json)؛ بقية الإعدادات في settings.json.

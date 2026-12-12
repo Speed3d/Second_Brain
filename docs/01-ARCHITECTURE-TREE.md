@@ -95,6 +95,7 @@
     │   │   │   ├── 📄 transcript-harvester.ts  # السحب التزايدي وربط الجلسات بالمشاريع
     │   │   │   └── 📁 connectors\              # claude-code-connector.ts، antigravity-connector.ts، connector-types.ts
     │   │   ├── 📁 assistant\
+    │   │   │   ├── 📄 model-sources.ts         # مصادر النماذج (5.2.0): Ollama هنا وفي البيت، و Unsloth Studio بمفتاحه من الخزنة، والفحص الحي، ومزوّد Unsloth
     │   │   │   ├── 📄 assistant-engine.ts      # بناء السياق (بلا محتوى الخزنة) ووضعا القائد والعائلة + خلاصة المشروع
     │   │   │   ├── 📄 untrusted-content.ts     # الحماية من التعليمات المدسوسة: وسم البيانات غير الموثوقة والتنقية
     │   │   │   ├── 📄 provider-tester.ts       # زر اختبار الاتصال لكل مزوّد مع سبب الفشل والحل المقترح

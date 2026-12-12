@@ -159,6 +159,12 @@
               </div>
             </form>
             <p class="small muted" id="providerLine">جاري التحقق من مزوّدي الذكاء…</p>
+            <!-- 5.2.0: قائمة النماذج (تلقائي، أو نموذج مثبّت من Ollama أو Unsloth Studio على هذا الجهاز أو في البيت) -->
+            <div class="row model-pick" data-commander-only data-shown-when="0" id="chatModelRow" hidden>
+              <label for="chatModelSelect" class="small">🧠 النموذج</label>
+              <select id="chatModelSelect" aria-describedby="chatModelNote"></select>
+              <span class="small muted" id="chatModelNote"></span>
+            </div>
           </div>
         </div>
       </section>
@@ -547,6 +553,7 @@
                   <div class="span-2 form-actions"><button type="submit" class="btn btn-primary">💾 حفظ</button></div>
                 </fieldset>
               </form>
+              <div class="card" data-commander-only id="modelSourcesCard"></div>
         <article class="card connect-card" data-provider="claude-cli">
           <div class="card-head"><h2>🟠 Claude عبر اشتراكك (Claude Pro)</h2><span class="badge" data-status></span></div>
           <p class="small">يستخدم المساعد برنامج <strong>Claude Code</strong> المثبّت على جهازك، فيعمل باشتراك Pro نفسه <strong>بلا أي فاتورة إضافية</strong>، ويُحسب الاستخدام من حصة الاشتراك.</p>

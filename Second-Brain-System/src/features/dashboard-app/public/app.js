@@ -44,7 +44,7 @@
   };
   /** 3.1.0: عناصر بوابة العائلة لا تظهر في قوائم الأسرار (لها بطاقتها) */
   const PORTAL_CATEGORIES = ['contact', 'family_instruction'];
-  const PROVIDER_NAMES = { 'claude-cli': 'Claude (اشتراكك)', 'antigravity-cli': 'Antigravity (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama', local: 'المعرفة المحلية' };
+  const PROVIDER_NAMES = { 'claude-cli': 'Claude (اشتراكك)', 'antigravity-cli': 'Antigravity (اشتراكك)', claude: 'Claude API', gemini: 'Gemini API', ollama: 'Ollama', unsloth: 'Unsloth Studio', local: 'المعرفة المحلية' };
   const MASK = '••••••••••';
 
   const state = {
@@ -199,6 +199,10 @@
     }
     if (view === 'settings') requireSettingsAuth();
     if (view === 'command') loadDecisions();
+    if (view === 'command') {
+      loadChatModels();
+      startChatModelPolling();
+    }
     if (view === 'tasks') loadTasksView();
     if (view === 'inbox') loadInboxView();
     if (view === 'alerts') loadAlertsView();
@@ -1020,6 +1024,7 @@
       if (state.view === 'alerts') loadAlertsView();
       if (state.view === 'reports') loadReportsView();
       if (state.view === 'devices') loadDevicesView();
+      loadChatModels();
       loadDecisions();
       renderSyncButton();
       // 4.3.3: تبويب «بوابة العائلة» للقائد وحده، فيُعاد الاختيار عند الفتح والقفل
@@ -1573,6 +1578,125 @@
     } catch (err) {
       toast('❌ ' + err.message, 'error');
     }
+  }
+
+  // ===================== 5.2.0: قائمة النماذج في المحادثة، ومصادر النماذج في الإعدادات =====================
+  const chatModels = { timer: null, data: null };
+
+  /** الاختيار الحالي: null = تلقائي، أو { sourceId, model } */
+  function chatModelChoice() {
+    const v = store.get('chat.model', 'auto');
+    if (!v || v === 'auto' || typeof v !== 'string' || v.indexOf('|') < 0) return null;
+    const i = v.indexOf('|');
+    return { sourceId: v.slice(0, i), model: v.slice(i + 1) };
+  }
+
+  async function loadChatModels() {
+    const row = $('#chatModelRow');
+    if (!row) return;
+    const ok = isCommander();
+    showWhen(row, ok);
+    if (!ok) return;
+    let r;
+    try {
+      r = await api('/api/assistant/models');
+    } catch (e) {
+      return;
+    }
+    chatModels.data = r;
+    const sel = $('#chatModelSelect');
+    const current = store.get('chat.model', 'auto');
+    const groups = r.sources.map((s) => {
+      const opts = s.models.length
+        ? s.models.map((m) => el('option', { text: m.name + (m.available ? '' : ' — ' + (m.noteAr || 'غير متاح')), attrs: Object.assign({ value: s.id + '|' + m.name }, s.reachable && m.available ? {} : { disabled: '' }) }))
+        : [el('option', { text: s.reasonAr || 'لا نماذج', attrs: { value: '', disabled: '' } })];
+      return el('optgroup', { attrs: { label: s.label + (s.reachable ? '' : ' (غير متاح)') }, children: opts });
+    });
+    // الاختيار المحفوظ يبقى ظاهراً حتى لو اختفى نموذجه (يُنبَّه ويُجيب غيره)
+    const known = r.sources.some((s) => s.models.some((m) => s.id + '|' + m.name === current));
+    const lost = current !== 'auto' && !known ? [el('option', { text: '📌 ' + current.split('|').pop() + ' (غير موجود الآن)', attrs: { value: current } })] : [];
+    sel.replaceChildren(el('option', { text: '⚡ تلقائي (ترتيب الإعدادات)', attrs: { value: 'auto' } }), ...lost, ...groups);
+    sel.value = current;
+    if (sel.value !== current) sel.value = 'auto';
+    const choice = chatModelChoice();
+    let note = '';
+    if (choice) {
+      const src = r.sources.find((s) => s.id === choice.sourceId);
+      const m = src && src.models.find((x) => x.name === choice.model);
+      note = src && src.reachable && m && m.available ? '📌 مثبّت' : '⚠️ المثبّت غير متاح الآن: سيجيب الترتيب التلقائي مع تنبيه';
+    }
+    $('#chatModelNote').textContent = note;
+  }
+
+  function startChatModelPolling() {
+    if (chatModels.timer) return;
+    chatModels.timer = setInterval(() => {
+      if (state.view === 'command' && !document.hidden && isCommander()) loadChatModels();
+    }, 15000);
+  }
+
+  async function loadModelSourcesCard() {
+    const card = $('#modelSourcesCard');
+    if (!card) return;
+    if (!isCommander()) {
+      card.replaceChildren();
+      return;
+    }
+    let r;
+    try {
+      r = await api('/api/assistant/models');
+    } catch (e) {
+      return;
+    }
+    const kindSel = el('select', { attrs: { name: 'kind', 'aria-label': 'نوع المصدر' }, children: [el('option', { text: 'Ollama على جهاز آخر في البيت', attrs: { value: 'ollama' } }), el('option', { text: 'Unsloth Studio', attrs: { value: 'unsloth' } })] });
+    const label = el('input', { attrs: { name: 'label', maxlength: '60', placeholder: 'MacBook', required: '' } });
+    const url = el('input', { attrs: { name: 'url', dir: 'ltr', maxlength: '200', placeholder: 'http://192.168.1.20:11434', required: '' } });
+    const key = el('input', { attrs: { name: 'apiKey', type: 'password', dir: 'ltr', maxlength: '300', autocomplete: 'off', placeholder: 'sk-unsloth-…' } });
+    const keyRow = el('label', { className: 'span-2', text: 'مفتاح Unsloth Studio: أنشئه داخل Studio من الإعدادات، ثم API، ثم Create. يُحفظ مشفّراً في الخزنة', children: [key] });
+    const syncKind = () => {
+      keyRow.hidden = kindSel.value !== 'unsloth';
+      url.placeholder = kindSel.value === 'unsloth' ? 'http://127.0.0.1:8888' : 'http://192.168.1.20:11434';
+    };
+    kindSel.addEventListener('change', syncKind);
+    syncKind();
+    const save = button('➕ أضف المصدر', 'btn-primary btn-sm', (e) =>
+      busy(e.currentTarget, async () => {
+        try {
+          const res = await api('/api/assistant/sources/save', { kind: kindSel.value, label: label.value, url: url.value, apiKey: key.value });
+          toast(res.messageAr, 'ok', 8000);
+          key.value = '';
+          await loadModelSourcesCard();
+          loadChatModels();
+        } catch (err) {
+          if (err.data && err.data.needsSettingsAuth) openSettingsAuth();
+          else throw err;
+        }
+      })
+    );
+    const list = r.sources.map((s) =>
+      el('li', {
+        children: [
+          el('strong', { text: s.label }),
+          el('span', { className: 'small muted', text: ' — ' + (s.kind === 'unsloth' ? 'Unsloth Studio' : 'Ollama') + ' · ' + (s.reachable ? '✅ ' + s.models.filter((m) => m.available).length + ' نموذجاً متاحاً' : '❌ ' + (s.reasonAr || 'غير متاح')) }),
+          s.id === 'this-ollama'
+            ? el('span', { className: 'small muted', text: ' (من حقل «عنوان Ollama» أعلاه)' })
+            : button('🗑️', 'btn-ghost btn-sm', (e) => {
+                if (!window.confirm('حذف المصدر «' + s.label + '»؟' + (s.kind === 'unsloth' ? ' ويُحذف مفتاحه من الخزنة.' : ''))) return;
+                busy(e.currentTarget, async () => {
+                  toast((await api('/api/assistant/sources/delete', { id: s.id })).messageAr, 'ok');
+                  await loadModelSourcesCard();
+                  loadChatModels();
+                });
+              }, { 'aria-label': 'حذف المصدر ' + s.label }),
+        ],
+      })
+    );
+    card.replaceChildren(
+      el('h2', { text: '🧩 مصادر النماذج' }),
+      el('p', { className: 'small muted', text: 'Ollama هو المحرّك الأساسي، ومعه Unsloth Studio. أضف Ollama على جهاز آخر في البيت (يُفتح على الشبكة بقرارك: انظر كتيب التعليمات 11.2)، أو Unsloth Studio على هذا الجهاز أو في البيت. العناوين داخل البيت فقط؛ ومن خارجه مع Cloudflare والمكتبي.' }),
+      el('ul', { className: 'plain-list', children: list }),
+      el('div', { className: 'form-grid', children: [el('label', { text: 'النوع', children: [kindSel] }), el('label', { text: 'الاسم', children: [label] }), el('label', { className: 'span-2', text: 'العنوان', children: [url] }), keyRow, el('div', { className: 'span-2 form-actions', children: [save] })] })
+    );
   }
 
   // ===================== 5.0.0: «🖥️ الأجهزة» =====================
@@ -2606,6 +2730,7 @@
 
   // ===================== الإعدادات =====================
   async function loadSettings() {
+    loadModelSourcesCard();
     try {
       state.settings = await api('/api/settings');
     } catch (err) {
@@ -2779,7 +2904,7 @@
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: question, mode: mode === 'family' ? 'wife_emergency' : 'commander', history: state.chat[mode].slice(-12), conversationId: state.conversationId[mode] || undefined }),
+      body: JSON.stringify({ question: question, mode: mode === 'family' ? 'wife_emergency' : 'commander', history: state.chat[mode].slice(-12), conversationId: state.conversationId[mode] || undefined, modelChoice: mode === 'commander' ? chatModelChoice() : undefined }),
     });
     if (!res.ok || !res.body) {
       let data = {};
@@ -2871,7 +2996,12 @@
       state.lastAnswer[mode] = result.answer;
       if (result.meta) {
         const who = PROVIDER_NAMES[result.meta.providerUsed] || result.meta.providerUsed;
-        reply.appendChild(el('span', { className: 'msg-meta', text: '— ' + who + (result.meta.providerUsed !== 'local' && result.meta.model ? ' (' + result.meta.model + ')' : '') }));
+        // 5.2.0: النموذج المثبّت باسم مصدره، وتنبيه إن لم يتح فأجاب غيره
+        reply.appendChild(el('span', { className: 'msg-meta', text: '— ' + (result.meta.sourceLabel || who + (result.meta.providerUsed !== 'local' && result.meta.model ? ' (' + result.meta.model + ')' : '')) }));
+        if (result.meta.pinnedNoticeAr) {
+          reply.appendChild(el('p', { className: 'small muted', text: result.meta.pinnedNoticeAr }));
+          toast(result.meta.pinnedNoticeAr, 'warn', 9000);
+        }
         // 4.1.0: العُقد التي استند إليها الرد تُفتح في مخطط المعرفة
         const refs = Array.isArray(result.meta.referencedKnowledge) ? result.meta.referencedKnowledge : [];
         if (refs.length && mode === 'commander' && isCommander()) {
@@ -2985,7 +3115,7 @@
     conv.messages.forEach((m) => {
       const node = appendMessage(mode, m.role, m.content);
       if (m.role === 'assistant' && m.providerUsed) {
-        node.appendChild(el('span', { className: 'msg-meta', text: '— ' + (PROVIDER_NAMES[m.providerUsed] || m.providerUsed) + ' • ' + formatDateAr(m.at) }));
+        node.appendChild(el('span', { className: 'msg-meta', text: '— ' + (m.source || (PROVIDER_NAMES[m.providerUsed] || m.providerUsed) + (m.providerUsed !== 'local' && m.model ? ' (' + m.model + ')' : '')) + ' • ' + formatDateAr(m.at) }));
       }
     });
     state.chat[mode] = conv.messages.map((m) => ({ role: m.role, content: m.content }));
@@ -4021,6 +4151,11 @@
     $('[data-form="setup"]').elements.masterPassword.addEventListener('input', (e) => updateStrength(e.target.value));
     $('#secretSearch').addEventListener('input', renderSecrets);
     // 4.1.0: تصفية المخطط وبحثه
+    // 5.2.0: اختيار النموذج في المحادثة يُحفظ لهذا المتصفح
+    $('#chatModelSelect').addEventListener('change', (e) => {
+      store.set('chat.model', e.target.value || 'auto');
+      loadChatModels();
+    });
     $('#knowledgeProject').addEventListener('change', loadKnowledgeView);
     $('#knowledgeType').addEventListener('change', loadKnowledgeView);
     $('#knowledgeSearch').addEventListener('input', applyKnowledgeSearch);
