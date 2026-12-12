@@ -24,6 +24,8 @@ import {
   validateCharter,
   validateMessage,
   validateThread,
+  validatePost,
+  type PostRecord,
   type AgentRecord,
   type CharterRecord,
   type MessageRecord,
@@ -33,14 +35,14 @@ import {
 const BK_INFO = Buffer.from('second-brain/agent-bridge/v1');
 const FILE_FORMAT = 'second-brain-agent-bridge';
 
-export type BridgeRecordKind = 'agent' | 'thread' | 'charter' | 'message';
-const SUBDIR: Record<BridgeRecordKind, string> = { agent: 'agents', thread: 'threads', charter: 'charters', message: 'messages' };
+export type BridgeRecordKind = 'agent' | 'thread' | 'charter' | 'message' | 'post';
+const SUBDIR: Record<BridgeRecordKind, string> = { agent: 'agents', thread: 'threads', charter: 'charters', message: 'messages', post: 'room-posts' };
 
 /** أسماء الملفات المسموحة (للسرد وللنسخ الاحتياطية) */
-export const BRIDGE_FILE = /^(A-[a-z0-9][a-z0-9-]{1,39}|T-[a-f0-9]{12}|C-[a-f0-9]{12}-v[0-9]{1,4}|M-[a-f0-9]{16})\.enc\.json$/;
-const KIND_PREFIX: Record<BridgeRecordKind, string> = { agent: 'A-', thread: 'T-', charter: 'C-', message: 'M-' };
+export const BRIDGE_FILE = /^(A-[a-z0-9][a-z0-9-]{1,39}|T-[a-f0-9]{12}|C-[a-f0-9]{12}-v[0-9]{1,4}|M-[a-f0-9]{16}|P-[a-f0-9]{16})\.enc\.json$/;
+const KIND_PREFIX: Record<BridgeRecordKind, string> = { agent: 'A-', thread: 'T-', charter: 'C-', message: 'M-', post: 'P-' };
 
-type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord;
+type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord;
 
 interface BridgeFile {
   format: typeof FILE_FORMAT;
@@ -54,6 +56,8 @@ export interface BridgeData {
   threads: Map<string, ThreadRecord>;
   charters: Map<string, CharterRecord>;
   messages: Map<string, MessageRecord>;
+  /** 5.4.0: رسائل غرف المشاريع */
+  posts: Map<string, PostRecord>;
   unreadable: number;
 }
 
@@ -86,6 +90,7 @@ function validate(kind: BridgeRecordKind, value: unknown): BridgeValue {
   if (kind === 'agent') return validateAgent(value);
   if (kind === 'thread') return validateThread(value);
   if (kind === 'charter') return validateCharter(value);
+  if (kind === 'post') return validatePost(value);
   return validateMessage(value);
 }
 
@@ -106,7 +111,7 @@ export function writeBridgeRecord<T extends BridgeValue>(bk: Buffer, kind: Bridg
  */
 export function listBridgeFiles(dir: string = resolveBridgeDir()): Array<{ kind: BridgeRecordKind; fileId: string; file: string }> {
   const out: Array<{ kind: BridgeRecordKind; fileId: string; file: string }> = [];
-  for (const kind of ['agent', 'thread', 'charter', 'message'] as const) {
+  for (const kind of ['agent', 'thread', 'charter', 'message', 'post'] as const) {
     const sub = path.join(dir, SUBDIR[kind]);
     if (!fs.existsSync(sub)) continue;
     for (const name of fs.readdirSync(sub)) {
@@ -121,7 +126,7 @@ export function listBridgeFiles(dir: string = resolveBridgeDir()): Array<{ kind:
  * Hint بالعربي: قراءة الجسر كله بمفتاحه. ملف لا يُفتح يُعدّ ولا يُسقط القراءة.
  */
 export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): BridgeData {
-  const data: BridgeData = { agents: new Map(), threads: new Map(), charters: new Map(), messages: new Map(), unreadable: 0 };
+  const data: BridgeData = { agents: new Map(), threads: new Map(), charters: new Map(), messages: new Map(), posts: new Map(), unreadable: 0 };
   for (const f of listBridgeFiles(dir)) {
     try {
       const file = JSON.parse(fs.readFileSync(f.file, 'utf8')) as Partial<BridgeFile>;
@@ -131,6 +136,7 @@ export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): Bridge
       if (f.kind === 'agent') data.agents.set(value.id, value as AgentRecord);
       else if (f.kind === 'thread') data.threads.set(value.id, value as ThreadRecord);
       else if (f.kind === 'charter') data.charters.set(value.id, value as CharterRecord);
+      else if (f.kind === 'post') data.posts.set(value.id, value as PostRecord);
       else data.messages.set(value.id, value as MessageRecord);
     } catch {
       data.unreadable += 1;
@@ -146,14 +152,14 @@ export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): Bridge
 /**
  * Hint بالعربي: التحقق من قيمة سجل جسر وصلت من جهاز آخر.
  */
-export function validateBridgeValue(kind: BridgeRecordKind, value: unknown): AgentRecord | ThreadRecord | CharterRecord | MessageRecord {
+export function validateBridgeValue(kind: BridgeRecordKind, value: unknown): BridgeValue {
   return validate(kind, value);
 }
 
 /**
  * Hint بالعربي: فتح ملف جسر مختوم إلى قيمته المنطقية (لجمع سجلات المزامنة). يرمي إن لم يُفتح.
  */
-export function openBridgeFile(bk: Buffer, kind: BridgeRecordKind, raw: Buffer): AgentRecord | ThreadRecord | CharterRecord | MessageRecord {
+export function openBridgeFile(bk: Buffer, kind: BridgeRecordKind, raw: Buffer): BridgeValue {
   const file = JSON.parse(raw.toString('utf8')) as Partial<BridgeFile>;
   if (file.format !== FILE_FORMAT || file.version !== 1 || !file.sealed) throw new Error('صيغة ملف جسر غير معروفة.');
   return validate(kind, JSON.parse(openWithKey(file.sealed, bk).toString('utf8')));

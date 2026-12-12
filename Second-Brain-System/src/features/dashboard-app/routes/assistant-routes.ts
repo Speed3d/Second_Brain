@@ -29,6 +29,8 @@ import { deleteVaultSecret, upsertVaultSecret } from '../../vault/vault-manager.
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import { isActiveVaultSession } from '../session-manager.ts';
 import { deriveKnowledgeKey } from '../../knowledge/knowledge-store.ts';
+import { deriveBridgeKey, readBridge } from '../../agent-bridge/bridge-store.ts';
+import { postToRoom, roomContextText } from '../../project-room/room-service.ts';
 import { deriveTaskKey, readTasks } from '../../tasks/task-store.ts';
 import { suggestTasks, type TaskSuggestion } from '../../tasks/task-suggest.ts';
 import { localDay } from '../../tasks/task-types.ts';
@@ -59,6 +61,7 @@ export function readAssistantInput(body: Record<string, unknown>): {
   history: unknown;
   conversationId?: string;
   modelChoice?: { sourceId: string; model: string } | null;
+  projectId?: string;
 } {
   const question = readString(body, 'question', 8000).trim();
   if (!question) throw new HttpError(400, 'يرجى كتابة السؤال.');
@@ -69,7 +72,39 @@ export function readAssistantInput(body: Record<string, unknown>): {
     mc && typeof mc.sourceId === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(mc.sourceId) && typeof mc.model === 'string' && /^[\w.:/@+-]{1,160}$/.test(mc.model)
       ? { sourceId: mc.sourceId, model: mc.model }
       : null;
-  return { question, mode: body.mode === 'wife_emergency' ? 'wife_emergency' : 'commander', history: body.history, conversationId, modelChoice };
+  // 5.4.0: غرفة مشروع مفتوحة في «القيادة»
+  const projectId = typeof body.projectId === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(body.projectId) ? body.projectId : undefined;
+  return { question, mode: body.mode === 'wife_emergency' ? 'wife_emergency' : 'commander', history: body.history, conversationId, modelChoice, projectId };
+}
+
+/**
+ * Hint بالعربي: 5.4.0: سياق غرفة المشروع للمساعد (جلسة القائد وحدها، ومشروع مسجّل). null إن لم تكن غرفة.
+ */
+export function roomFor(session: RouteContext['session'], input: ReturnType<typeof readAssistantInput>): { projectId: string; projectName: string; recentText: string } | null {
+  if (!input.projectId || input.mode !== 'commander' || !session || session.vault.unlockedBy !== 'commander' || !session.vault.dataKey?.length) return null;
+  const project = loadSystemConfig().watchedProjects.find((p) => p.id === input.projectId);
+  if (!project) return null;
+  try {
+    const data = readBridge(deriveBridgeKey(deriveKnowledgeKey(session.vault.dataKey)));
+    return { projectId: project.id, projectName: project.name, recentText: roomContextText(data, project.id) };
+  } catch {
+    return { projectId: project.id, projectName: project.name, recentText: '' };
+  }
+}
+
+/**
+ * Hint بالعربي: 5.4.0: سؤال القائد وجواب المساعد يُكتبان في غرفة المشروع، فيقرؤهما الوكلاء على كل الأجهزة. لا يرمي.
+ */
+export function postTurnToRoom(session: RouteContext['session'], input: ReturnType<typeof readAssistantInput>, reply: { answerAr: string; sourceLabel?: string; providerUsed: AIProviderId; model: string }): void {
+  const room = roomFor(session, input);
+  if (!room || !isActiveVaultSession(session!)) return;
+  try {
+    const bk = deriveBridgeKey(deriveKnowledgeKey(session!.vault.dataKey));
+    postToRoom(bk, { projectId: room.projectId, from: 'commander', body: input.question });
+    postToRoom(bk, { projectId: room.projectId, from: 'assistant', body: reply.answerAr });
+  } catch (err) {
+    logSystemInfo('Room', `تعذّرت كتابة المحادثة في غرفة المشروع: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -100,6 +135,7 @@ export function saveAssistantTurn(
       providerUsed: reply.providerUsed,
       model: reply.model,
       source: reply.sourceLabel,
+      ...(input.projectId && input.mode === 'commander' ? { projectId: input.projectId } : {}),
     });
   } catch (err) {
     logSystemInfo('Conversations', `تعذر حفظ المحادثة: ${err instanceof Error ? err.message : String(err)}`);
@@ -147,8 +183,9 @@ export function getAssistantRoutes(): RouteDefinition[] {
       handler: async ({ res, body, session }) => {
         const input = readAssistantInput(body);
         assertAssistantModeAllowed(session, input.mode);
-        const reply = await askSecondBrainAssistant(input.question, input.mode, { history: input.history, vault: session?.vault, modelChoice: input.modelChoice });
+        const reply = await askSecondBrainAssistant(input.question, input.mode, { history: input.history, vault: session?.vault, modelChoice: input.modelChoice, room: roomFor(session, input) });
         const conversationId = saveAssistantTurn(session, input, reply);
+        postTurnToRoom(session, input, reply);
         sendJson(res, 200, { ...reply, conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(session, conversationId), suggestedTasks: suggestedTasksFor(session, input.mode, input.question, reply.answerAr) });
       },
     },
@@ -174,10 +211,12 @@ export function getAssistantRoutes(): RouteDefinition[] {
             vault: ctx.session?.vault,
             signal: controller.signal,
             modelChoice: input.modelChoice,
+            room: roomFor(ctx.session, input),
             onDelta: (text) => writeSseEvent(ctx, 'delta', { text }),
             onReset: () => writeSseEvent(ctx, 'reset', {}),
           });
           const conversationId = saveAssistantTurn(ctx.session, input, reply);
+          postTurnToRoom(ctx.session, input, reply);
           // 4.1.0: معرّفات العُقد التي استند إليها الرد (وضع القائد وحده، وإلا فارغة)، لزر «في المخطط»
           writeSseEvent(ctx, 'done', { providerUsed: reply.providerUsed, model: reply.model, sourceLabel: reply.sourceLabel ?? null, pinnedNoticeAr: reply.pinnedNoticeAr ?? null, attempts: reply.attempts, referencedKnowledge: reply.referencedKnowledge ?? [], conversationId, saved: Boolean(conversationId), saveBlockedAr: unsavedReasonAr(ctx.session, conversationId), suggestedTasks: suggestedTasksFor(ctx.session, input.mode, input.question, reply.answerAr) });
         } catch (err) {

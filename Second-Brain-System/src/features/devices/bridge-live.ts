@@ -24,7 +24,7 @@ import { verifySignature, type DeviceSigner } from './device-keys.ts';
 import { activeTrustFor, type TrustRecord } from './device-trust.ts';
 
 const FORMAT = 'second-brain-bridge-live';
-const KINDS: BridgeRecordKind[] = ['agent', 'thread', 'charter', 'message'];
+const KINDS: BridgeRecordKind[] = ['agent', 'thread', 'charter', 'message', 'post'];
 
 interface LivePayload {
   deviceId: string;

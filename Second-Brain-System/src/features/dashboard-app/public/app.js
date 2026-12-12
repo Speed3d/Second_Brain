@@ -657,6 +657,7 @@
       renderProjects();
       renderFamilyProjects();
       renderMemory();
+      fillRoomProjects();
     } catch (err) {
       toast('تعذر تحميل البيانات: ' + err.message, 'error');
     }
@@ -1578,6 +1579,133 @@
     } catch (err) {
       toast('❌ ' + err.message, 'error');
     }
+  }
+
+  // ===================== 5.4.0: «غرفة المشروع» (docs/21) =====================
+  const room = { projectId: null, name: '', lastAt: '', seen: new Set(), timer: null, view: null };
+
+  function roomView() {
+    if (!room.view && window.SBRoomView) {
+      room.view = window.SBRoomView.create($('#roomTop'), $('#roomSide'), {
+        el: el,
+        button: button,
+        formatDate: formatDateAr,
+        openConversation: (id) => {
+          state.conversationsMode = 'commander';
+          loadConversation(id);
+        },
+      });
+    }
+    return room.view;
+  }
+
+  /** قائمة المشاريع في شريط الغرفة، والاختيار المحفوظ لهذا المتصفح */
+  function fillRoomProjects() {
+    const sel = $('#roomProject');
+    if (!sel) return;
+    const ok = isCommander();
+    showWhen($('#roomBar'), ok);
+    if (!ok) {
+      if (room.projectId) leaveRoom();
+      return;
+    }
+    const projects = state.projects || [];
+    const wanted = room.projectId || store.get('room.project', '');
+    sel.replaceChildren(el('option', { text: '💬 المحادثة العامة (بلا مشروع)', attrs: { value: '' } }), ...projects.map((p) => el('option', { text: p.name, attrs: { value: p.id } })));
+    sel.value = projects.some((p) => p.id === wanted) ? wanted : '';
+    if (sel.value && sel.value !== room.projectId) enterRoom(sel.value);
+    else if (!sel.value && room.projectId) leaveRoom();
+  }
+
+  /** رسالة غرفة في المحادثة: القائد يميناً، والمساعد يساراً، والوكيل بإطار ومعه اسمه وجهازه */
+  function renderPost(p) {
+    if (room.seen.has(p.id)) return;
+    room.seen.add(p.id);
+    if (p.createdAt > room.lastAt) room.lastAt = p.createdAt;
+    const role = p.from === 'commander' ? 'user' : p.from === 'assistant' ? 'assistant' : 'agent';
+    const node = appendMessage('commander', role, '');
+    node.appendChild(el('span', { className: 'msg-room-meta', text: (role === 'agent' ? '🤖 ' : '') + p.fromName + ' · ' + p.device + ' · ' + formatDateAr(p.createdAt) }));
+    node.appendChild(document.createTextNode(p.body));
+  }
+
+  async function enterRoom(projectId) {
+    room.projectId = projectId;
+    room.seen = new Set();
+    room.lastAt = '';
+    store.set('room.project', projectId);
+    clearChat('commander');
+    $('#chatLog').replaceChildren(el('p', { className: 'chat-empty muted', text: '⏳ فتح غرفة المشروع…' }));
+    let d;
+    try {
+      d = await api('/api/room?projectId=' + encodeURIComponent(projectId));
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+      return;
+    }
+    if (room.projectId !== projectId) return;
+    room.name = d.project.name;
+    $('#chatTitle').textContent = '🧭 غرفة: ' + d.project.name;
+    $('.command-grid').classList.add('is-room');
+    showWhen($('#roomTop'), true);
+    showWhen($('#roomSide'), true);
+    if (roomView()) roomView().render(d);
+    $('#chatLog').replaceChildren();
+    if (!d.posts.length) $('#chatLog').appendChild(el('p', { className: 'chat-empty muted', text: 'الغرفة فارغة. اكتب سؤالك للمساعد عن هذا المشروع، أو ابدأ بـ @ لتكتب للوكلاء.' }));
+    d.posts.forEach(renderPost);
+    // سياق المساعد: آخر ما قاله القائد والمساعد في الغرفة
+    state.chat.commander = d.posts.filter((p) => p.from === 'commander' || p.from === 'assistant').slice(-12).map((p) => ({ role: p.from === 'commander' ? 'user' : 'assistant', content: p.body }));
+    if (!room.timer) room.timer = setInterval(() => pollRoom(false), 15000);
+  }
+
+  function leaveRoom() {
+    room.projectId = null;
+    room.seen = new Set();
+    store.set('room.project', '');
+    if (room.timer) clearInterval(room.timer);
+    room.timer = null;
+    if (room.view) room.view.clear();
+    $('.command-grid').classList.remove('is-room');
+    showWhen($('#roomTop'), false);
+    showWhen($('#roomSide'), false);
+    $('#chatTitle').textContent = 'المحادثة';
+    clearChat('commander');
+  }
+
+  /** الجديد في الغرفة (وكلاء أو جهاز آخر). بعد سؤال القائد: ما كتبه هذا الجهاز للتو يُعلَّم دون تكرار */
+  async function pollRoom(afterOwnPost) {
+    if (!room.projectId || (!afterOwnPost && (state.view !== 'command' || document.hidden))) return;
+    const pid = room.projectId;
+    let r;
+    try {
+      r = await api('/api/room/posts?projectId=' + encodeURIComponent(pid) + (room.lastAt ? '&since=' + encodeURIComponent(room.lastAt) : ''));
+    } catch (e) {
+      return;
+    }
+    if (room.projectId !== pid) return;
+    r.posts.forEach(renderPost);
+  }
+
+  /** بعد رد المساعد في الغرفة: سؤال القائد وجوابه كُتبا في الغرفة على الخادم، فيُعلَّمان مقروءين */
+  async function markOwnRoomPosts() {
+    if (!room.projectId) return;
+    let r;
+    try {
+      r = await api('/api/room/posts?projectId=' + encodeURIComponent(room.projectId) + (room.lastAt ? '&since=' + encodeURIComponent(room.lastAt) : ''));
+    } catch (e) {
+      return;
+    }
+    r.posts.forEach((p) => {
+      if (p.from === 'commander' || p.from === 'assistant') {
+        room.seen.add(p.id);
+        if (p.createdAt > room.lastAt) room.lastAt = p.createdAt;
+      } else renderPost(p);
+    });
+  }
+
+  function newRoomConversation() {
+    state.conversationId.commander = null;
+    state.chat.commander = [];
+    toast('🧹 محادثة جديدة مع المساعد في هذه الغرفة (رسائل الغرفة باقية).', 'ok');
   }
 
   // ===================== 5.2.0: قائمة النماذج في المحادثة، ومصادر النماذج في الإعدادات =====================
@@ -2905,7 +3033,7 @@
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: question, mode: mode === 'family' ? 'wife_emergency' : 'commander', history: state.chat[mode].slice(-12), conversationId: state.conversationId[mode] || undefined, modelChoice: mode === 'commander' ? chatModelChoice() : undefined }),
+      body: JSON.stringify({ question: question, mode: mode === 'family' ? 'wife_emergency' : 'commander', history: state.chat[mode].slice(-12), conversationId: state.conversationId[mode] || undefined, modelChoice: mode === 'commander' ? chatModelChoice() : undefined, projectId: mode === 'commander' && room.projectId ? room.projectId : undefined }),
     });
     if (!res.ok || !res.body) {
       let data = {};
@@ -2960,6 +3088,18 @@
       input.focus();
       return;
     }
+    // 5.4.0: في غرفة مشروع، رسالة تبدأ بـ @ تُكتب في الغرفة للوكلاء بلا المساعد
+    if (mode === 'commander' && room.projectId && question.startsWith('@')) {
+      input.value = '';
+      try {
+        await api('/api/room/post', { projectId: room.projectId, body: question });
+        await pollRoom(true);
+      } catch (err) {
+        toast('❌ ' + err.message, 'error');
+        input.value = question;
+      }
+      return;
+    }
     state.busy = true;
     stopSpeaking(); // سؤال جديد يوقف نطق الرد السابق
     input.value = '';
@@ -2994,6 +3134,7 @@
         }
       );
       state.chat[mode].push({ role: 'user', content: question }, { role: 'assistant', content: result.answer });
+      if (mode === 'commander' && room.projectId) markOwnRoomPosts();
       state.lastAnswer[mode] = result.answer;
       if (result.meta) {
         const who = PROVIDER_NAMES[result.meta.providerUsed] || result.meta.providerUsed;
@@ -3867,7 +4008,7 @@
       applySound(on);
       store.set('sound', on);
     },
-    'clear-chat': (b) => clearChat(b.dataset.mode),
+    'clear-chat': (b) => (b.dataset.mode === 'commander' && room.projectId ? newRoomConversation() : clearChat(b.dataset.mode)),
     'portal-new': (b) => openPortalDialog(b.dataset.category),
     'passkey-probe': (b) => runPasskeyProbe(b),
     'passkey-unlock': (b) => passkeyUnlock(b),
@@ -4153,6 +4294,8 @@
     $('#secretSearch').addEventListener('input', renderSecrets);
     // 4.1.0: تصفية المخطط وبحثه
     // 5.2.0: اختيار النموذج في المحادثة يُحفظ لهذا المتصفح
+    // 5.4.0: اختيار المشروع يفتح غرفته
+    $('#roomProject').addEventListener('change', (e) => (e.target.value ? enterRoom(e.target.value) : leaveRoom()));
     $('#chatModelSelect').addEventListener('change', (e) => {
       store.set('chat.model', e.target.value || 'auto');
       loadChatModels();

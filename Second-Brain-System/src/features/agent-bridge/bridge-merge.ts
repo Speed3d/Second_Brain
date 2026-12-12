@@ -14,9 +14,9 @@
  */
 
 import type { BridgeRecordKind } from './bridge-store.ts';
-import type { AgentRecord, CharterRecord, MessageRecord, MessageStatus, ThreadRecord } from './bridge-types.ts';
+import type { AgentRecord, CharterRecord, MessageRecord, MessageStatus, PostRecord, ThreadRecord } from './bridge-types.ts';
 
-type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord;
+type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord;
 
 /** ترتيب الحالة: لا تتراجع. المعتمدة والمُرجعة نهائيتان (لا تتحول إحداهما إلى الأخرى). */
 const STATUS_RANK: Record<MessageStatus, number> = { awaiting_endorsement: 0, pending: 1, approved: 2, returned: 2 };
@@ -76,6 +76,13 @@ export function mergeAgents(a: AgentRecord, b: AgentRecord): AgentRecord {
 export function mergeBridgeValues(kind: BridgeRecordKind, a: BridgeValue, b: BridgeValue): BridgeValue | null {
   if (kind === 'message') return mergeMessages(a as MessageRecord, b as MessageRecord);
   if (kind === 'agent') return mergeAgents(a as AgentRecord, b as AgentRecord);
+  // 5.4.0: رسالة الغرفة لا تُعدَّل، والحذف يبقى
+  if (kind === 'post') {
+    const pa = a as PostRecord;
+    const pb = b as PostRecord;
+    if (pa.deleted !== pb.deleted) return pa.deleted ? pa : pb;
+    return tieBreak(pa, pb);
+  }
   // 5.3.0: الحذف يبقى (حتى لو عُدّل الخيط على جهاز آخر قبل أن يصله الحذف)
   if (kind === 'thread') {
     const ta = a as ThreadRecord;

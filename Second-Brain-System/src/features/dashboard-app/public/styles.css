@@ -630,3 +630,17 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 /* 5.2.0: قائمة النماذج في المحادثة */
 .model-pick { justify-content: flex-start; margin-top: 6px; }
 .model-pick select { max-width: 340px; }
+
+/* 5.4.0: غرفة المشروع */
+.room-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.room-bar select { min-width: 220px; }
+.room-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.room-top .room-card + .room-card { margin-top: 0; }
+.room-side { max-height: 70vh; overflow: auto; }
+.room-side h2 { font-size: 1rem; }
+.room-section { margin-top: 8px; }
+.room-list li { padding: 6px 8px; }
+.room-link { text-align: start; white-space: normal; }
+.command-grid.is-room .core-card { display: none; }
+.msg-agent { align-self: flex-start; border: 1px dashed var(--line-strong); background: var(--cyan-soft); }
+.msg-agent .msg-meta, .msg-room-meta { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }

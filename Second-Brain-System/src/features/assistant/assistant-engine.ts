@@ -45,6 +45,8 @@ export interface AskAssistantOptions {
   signal?: AbortSignal;
   /** 5.2.0: نموذج مثبّت من قائمة المحادثة (مصدر ونموذج). إن لم يتح يُكمل الترتيب العادي مع تنبيه */
   modelChoice?: { sourceId: string; model: string } | null;
+  /** 5.4.0: غرفة المشروع المفتوحة في «القيادة»: اسم المشروع وآخر رسائل غرفته (بيانات غير موثوقة) */
+  room?: { projectId: string; projectName: string; recentText: string } | null;
 }
 
 /**
@@ -215,6 +217,15 @@ ${UNTRUSTED_RULE_AR}`;
 }
 
 /**
+ * Hint بالعربي: 5.4.0: قسم غرفة المشروع في تعليمات المساعد: المشروع المختار، وآخر ما كُتب في غرفته (مغلّفاً بيانات غير موثوقة).
+ */
+export function roomSection(room: AskAssistantOptions['room']): string {
+  if (!room) return '';
+  const recent = room.recentText.trim() ? `\n${wrapUntrusted('غرفة المشروع', room.recentText, 8000)}` : '\n(الغرفة فارغة بعد.)';
+  return `\n\n## غرفة المشروع الحالية\nالقائد يعمل الآن في غرفة مشروع «${room.projectName}» (${room.projectId}). أجب عن هذا المشروع أولاً. وهذه آخر رسائل غرفته من القائد والمساعد والوكلاء على أجهزته:${recent}`;
+}
+
+/**
  * Hint بالعربي: دالة التفاعل الرئيسية مع المساعد: تبني السياق، وتجرّب المزوّدين بالترتيب، وتبثّ الرد تدريجياً.
  */
 export async function askSecondBrainAssistant(
@@ -261,7 +272,7 @@ export async function askSecondBrainAssistant(
         // 3.1.0: المساعد العائلي يعرف جهات الاتصال وتعليمات القائد (بلا أي قيمة سرية)
         mode === 'wife_emergency' && options.vault ? describePortalForAssistant(buildFamilyPortal(options.vault, config)) : '',
         knowledge.text
-      ),
+      ) + roomSection(options.room),
       messages,
       question,
       mode,

@@ -170,10 +170,11 @@ export async function runMcpControlsTests(): Promise<string[]> {
     const { masterPassword, emergencyKey } = ensureTestVault();
     const cookie = String((await postJson(port, '/api/vault/unlock', { key: masterPassword })).headers['set-cookie'] ?? '').split(';')[0];
     const got = JSON.parse((await rawRequest(port, { path: '/api/mcp/tools', headers: { Cookie: cookie } })).body) as { tools: Array<{ name: string; enabled: boolean }>; audit: unknown[] };
-    // 4.2.0: البطاقة تعرض الأدوات الاثنتي عشرة (ومنها أدوات الجسر الأربع) ليعطّل القائد أيّاً منها،
-    // وإن كانت أدوات الجسر لا تظهر للوكيل إلا بمعرّف --agent
-    assert.equal(got.tools.length, 12);
-    assert.ok(got.tools.filter((t) => t.name.startsWith('second_brain_bridge_')).length === 4, 'أدوات الجسر الأربع في البطاقة');
+    // 4.2.0: البطاقة تعرض كل الأدوات ليعطّل القائد أيّاً منها. 5.4.0: أدوات الغرفة الاثنتان بدل أدوات الجسر الأربع،
+    // ولا تظهر للوكيل إلا بمعرّف --agent
+    assert.equal(got.tools.length, 10);
+    assert.ok(got.tools.filter((t) => t.name.startsWith('second_brain_room_')).length === 2, 'أداتا غرفة المشروع في البطاقة');
+    assert.ok(!got.tools.some((t) => t.name.startsWith('second_brain_bridge_')), 'ولا أدوات الجسر القديمة');
     assert.ok(got.tools.every((t) => t.enabled));
     assert.equal(got.audit.length, 1);
     assert.equal((await postJson(port, '/api/mcp/tools', { name: 'second_brain_search_memory', enabled: false }, cookie)).status, 200);

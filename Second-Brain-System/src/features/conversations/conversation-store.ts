@@ -46,6 +46,8 @@ export interface Conversation {
   id: string;
   mode: ConversationMode;
   title: string;
+  /** 5.4.0: محادثة غرفة مشروع (داخل الختم) */
+  projectId?: string;
   createdAt: string;
   updatedAt: string;
   messages: StoredMessage[];
@@ -58,6 +60,7 @@ export interface ConversationSummary {
   id: string;
   mode: ConversationMode;
   title: string;
+  projectId?: string;
   createdAt: string;
   updatedAt: string;
   messageCount: number;
@@ -110,8 +113,8 @@ function keyFor(file: { keyScope?: 'family' }, vault: UnlockedVault): Buffer {
   return key;
 }
 
-function decrypt(file: ConversationFile, vault: UnlockedVault): { title: string; messages: StoredMessage[] } {
-  return JSON.parse(openWithKey(file.sealed, keyFor(file, vault)).toString('utf8')) as { title: string; messages: StoredMessage[] };
+function decrypt(file: ConversationFile, vault: UnlockedVault): { title: string; messages: StoredMessage[]; projectId?: string } {
+  return JSON.parse(openWithKey(file.sealed, keyFor(file, vault)).toString('utf8')) as { title: string; messages: StoredMessage[]; projectId?: string };
 }
 
 function writeConversation(conv: Conversation, vault: UnlockedVault): void {
@@ -126,7 +129,7 @@ function writeConversation(conv: Conversation, vault: UnlockedVault): void {
   };
   // 3.0.0: محادثة العائلة تُختم بالمفتاح العائلي متى وُجد (فتفتحها الزوجة بمفتاح الطوارئ وحده)
   if (conv.mode === 'family' && vault.familyKey && vault.familyKey.length === 32) file.keyScope = 'family';
-  file.sealed = sealWithKey(JSON.stringify({ title: conv.title, messages: conv.messages }), keyFor(file, vault));
+  file.sealed = sealWithKey(JSON.stringify({ title: conv.title, messages: conv.messages, ...(conv.projectId ? { projectId: conv.projectId } : {}) }), keyFor(file, vault));
   writeFileAtomic(fileFor(conv.id), JSON.stringify(file, null, 2));
 }
 
@@ -159,6 +162,8 @@ export function appendConversationTurn(
     providerUsed?: AIProviderId;
     model?: string;
     source?: string;
+    /** 5.4.0: محادثة غرفة مشروع */
+    projectId?: string;
   }
 ): string {
   if (!allowedModesFor(vault).includes(input.mode)) throw new Error('لا تملك هذه الجلسة صلاحية حفظ هذا النوع من المحادثات.');
@@ -168,11 +173,11 @@ export function appendConversationTurn(
     const existing = readFile(input.conversationId);
     if (existing && existing.mode === input.mode) {
       const plain = decrypt(existing, vault);
-      conv = { id: existing.id, mode: existing.mode, createdAt: existing.createdAt, updatedAt: now, title: plain.title, messages: plain.messages };
+      conv = { id: existing.id, mode: existing.mode, createdAt: existing.createdAt, updatedAt: now, title: plain.title, messages: plain.messages, ...(plain.projectId ? { projectId: plain.projectId } : {}) };
     }
   }
   if (!conv) {
-    conv = { id: crypto.randomUUID(), mode: input.mode, title: makeConversationTitle(input.question), createdAt: now, updatedAt: now, messages: [] };
+    conv = { id: crypto.randomUUID(), mode: input.mode, title: makeConversationTitle(input.question), createdAt: now, updatedAt: now, messages: [], ...(input.projectId && /^[A-Za-z0-9_-]{1,120}$/.test(input.projectId) ? { projectId: input.projectId } : {}) };
   }
   conv.messages.push(
     { role: 'user', content: input.question.slice(0, MAX_MESSAGE_CHARS), at: now },
@@ -186,7 +191,7 @@ export function appendConversationTurn(
 /**
  * Hint بالعربي: دالة سرد المحادثات المسموحة لهذه الجلسة (الأحدث أولاً)، مع فك تشفير العناوين فقط.
  */
-export function listConversations(vault: UnlockedVault, mode?: ConversationMode): ConversationSummary[] {
+export function listConversations(vault: UnlockedVault, mode?: ConversationMode, projectId?: string): ConversationSummary[] {
   const dir = resolveConversationsDir();
   if (!fs.existsSync(dir)) return [];
   const allowed = allowedModesFor(vault).filter((m) => !mode || m === mode);
@@ -197,10 +202,14 @@ export function listConversations(vault: UnlockedVault, mode?: ConversationMode)
     try {
       const file = readFile(match[1]);
       if (!file || !allowed.includes(file.mode)) continue;
+      const plain = decrypt(file, vault);
+      // 5.4.0: محادثات غرفة مشروع بعينه
+      if (projectId !== undefined && plain.projectId !== projectId) continue;
       out.push({
         id: file.id,
         mode: file.mode,
-        title: decrypt(file, vault).title,
+        title: plain.title,
+        ...(plain.projectId ? { projectId: plain.projectId } : {}),
         createdAt: file.createdAt,
         updatedAt: file.updatedAt,
         messageCount: file.messageCount,
@@ -219,7 +228,7 @@ export function getConversation(vault: UnlockedVault, id: string): Conversation 
   const file = readFile(id);
   if (!file || !allowedModesFor(vault).includes(file.mode)) return null;
   const plain = decrypt(file, vault);
-  return { id: file.id, mode: file.mode, createdAt: file.createdAt, updatedAt: file.updatedAt, title: plain.title, messages: plain.messages };
+  return { id: file.id, mode: file.mode, createdAt: file.createdAt, updatedAt: file.updatedAt, title: plain.title, messages: plain.messages, ...(plain.projectId ? { projectId: plain.projectId } : {}) };
 }
 
 /**

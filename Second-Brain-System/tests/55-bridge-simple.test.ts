@@ -142,7 +142,7 @@ export async function runBridgeSimpleTests(): Promise<string[]> {
     passedChecks.push('اختبار حذف الخيط (لا حذف مرتين ولا تعديل ولا إرسال ولا عرض بعده، ويختفي من الصندوق، والحذف بزره وحده، ويبقى أمام تعديل أحدث بدمج متماثل، والمغلق باقٍ للأرشيف، وجولاته مخفية بلا حذف جماعي، والمسار للقائد بكلمة المرور ويستبعدها من «بانتظار قرارك») بنجاح.');
 
     // ===================== 4. الحذف عبر المزامنة بين جهازين =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '5.3.0', 'الحد الأدنى 5.3.0: الخيط المحذوف يرفضه كود 5.2.x');
+    assert.ok(MIN_SYNC_APP_VERSION >= '5.3.0', 'الحد الأدنى 5.3.0 على الأقل: الخيط المحذوف يرفضه كود 5.2.x');
     const syncRoot = path.join(base, 'Drive', 'Second-Brain-Sync');
     fs.mkdirSync(syncRoot, { recursive: true });
     const seed = path.join(base, 'seed', 'vault.aes256.json');

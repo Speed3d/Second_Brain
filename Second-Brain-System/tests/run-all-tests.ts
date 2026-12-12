@@ -67,6 +67,7 @@ import { runDevicesTests } from './52-devices.test.ts';
 import { runDeviceTrustTests } from './53-device-trust.test.ts';
 import { runModelSourcesTests } from './54-model-sources.test.ts';
 import { runBridgeSimpleTests } from './55-bridge-simple.test.ts';
+import { runProjectRoomTests } from './56-project-room.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -352,6 +353,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '55. اختبارات تبسيط الجسر (الرسائل المباشرة بخيط المشروع التلقائي، والسؤال والجواب والتقرير تصل مباشرة والخطة تنتظر، وحذف الخيط يبقى عند الدمج وبين جهازين، والأرشفة)',
       file: 'tests/55-bridge-simple.test.ts',
       runner: runBridgeSimpleTests,
+    },
+    {
+      name: '56. اختبارات غرفة المشروع (الرسائل بالترتيب والحذف يبقى، والأرشيف، والمزامنة بين جهازين، والمحادثات مرتبطة بالمشروع، وسياق المساعد غير الموثوق، والمسارات عبر الخادم، والجسر خارج الشريط)',
+      file: 'tests/56-project-room.test.ts',
+      runner: runProjectRoomTests,
     },
   ];
 

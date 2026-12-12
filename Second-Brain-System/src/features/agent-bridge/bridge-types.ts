@@ -55,6 +55,10 @@ export const COMMANDER = 'commander';
 export const AGENT_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 export const THREAD_ID = /^T-[a-f0-9]{12}$/;
 export const MESSAGE_ID = /^M-[a-f0-9]{16}$/;
+/** 5.4.0: رسالة في غرفة المشروع */
+export const POST_ID = /^P-[a-f0-9]{16}$/;
+/** من يكتب في الغرفة: القائد، أو المساعد، أو وكيل مسجّل */
+export const ROOM_AUTHORS = ['commander', 'assistant'] as const;
 export const CHARTER_ID = /^C-[a-f0-9]{12}-v[0-9]{1,4}$/;
 const COMMIT = /^[a-f0-9]{7,40}$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
@@ -154,6 +158,23 @@ export interface MessageRecord {
   answeredBy: Record<string, string>;
   /** 5.3.0: وصلت مباشرة بلا اعتماد القائد (سؤال أو جواب أو تقرير، بقراره 2026-12-12) */
   autoApproved?: boolean;
+  createdAt: string;
+}
+
+/**
+ * 5.4.0 (docs/21): رسالة في «غرفة المشروع». بلا أنواع ولا اعتماد: مَن، ونص، ووقت، ومهمة اختيارية.
+ * من القائد أو المساعد (من محادثة «القيادة» بالمشروع)، أو من وكيل (MCP). والحذف (القائد) يبقى عند الدمج.
+ */
+export interface PostRecord {
+  id: string;
+  projectId: string;
+  from: string;
+  /** اسم الجهاز الذي كُتبت عليه (للعرض) */
+  device: string;
+  body: string;
+  /** 5.5.0+: المهمة التي تخصها الرسالة (null الآن) */
+  taskId: string | null;
+  deleted?: boolean;
   createdAt: string;
 }
 
@@ -330,6 +351,27 @@ export function validateMessage(v: unknown): MessageRecord {
     readBy: stamps(o.readBy, 'القراءة'),
     answeredBy: stamps(o.answeredBy, 'الرد'),
     ...(o.autoApproved === true ? { autoApproved: true } : {}),
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+  };
+}
+
+/**
+ * Hint بالعربي: التحقق من رسالة غرفة.
+ */
+export function validatePost(v: unknown): PostRecord {
+  const o = obj(v, 'رسالة الغرفة');
+  if (typeof o.id !== 'string' || !POST_ID.test(o.id)) throw new Error('معرّف رسالة الغرفة غير صالح.');
+  if (typeof o.projectId !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(o.projectId)) throw new Error('مشروع الغرفة غير صالح.');
+  const from = (ROOM_AUTHORS as readonly unknown[]).includes(o.from) ? (o.from as string) : agentId(o.from, 'كاتب الرسالة');
+  const taskId = o.taskId === null || o.taskId === undefined ? null : text(o.taskId, 'المهمة', 40);
+  return {
+    id: o.id,
+    projectId: o.projectId,
+    from,
+    device: text(o.device, 'الجهاز', LIMITS.device),
+    body: text(o.body, 'نص الرسالة', LIMITS.body, true),
+    taskId: taskId || null,
+    ...(o.deleted === true ? { deleted: true } : {}),
     createdAt: iso(o.createdAt, 'الإنشاء'),
   };
 }

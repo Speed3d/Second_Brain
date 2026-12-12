@@ -72,7 +72,8 @@ export const CHANGE_FORMAT = 3;
 // 4.11.0: نوع سجل جديد (bridge: جسر الوكلاء) يرفضه كود 4.10.x، و lastSeen.device يُسقطه تحققه
 // 5.1.0: نوع سجل جديد (device: الأجهزة الموثوقة) يرفضه كود 5.0.x
 // 5.3.0: خيط «محذوف» وخيط «مباشر» وجولة «وصلت مباشرة» يرفض كود 5.2.x أولها
-export const MIN_SYNC_APP_VERSION = '5.3.0';
+// 5.4.0: نوع جسر جديد (post: رسائل غرفة المشروع) يرفضه كود 5.3.x
+export const MIN_SYNC_APP_VERSION = '5.4.0';
 /** ISS-028: حدّ الأمان: حذف هذا العدد أو أكثر دفعة واحدة لا يُنشر ولا يُطبَّق بلا تأكيد القائد */
 export const MASS_DELETE_THRESHOLD = 10;
 /** مجلد فيه هذا العدد أو أكثر اختفى كله دفعة واحدة = حذف جماعي */
@@ -629,7 +630,7 @@ export function mergeIncoming(
         // 4.11.0: جسر الوكلاء: دمج تلقائي حتمي (bridge-merge.ts): القراءات تُجمع، والحالة لا تتراجع، و«آخر ظهور» الأحدث.
         // يُكتب المدموج، والبصمة تبقى بصمة الأحدث: إن اختلف المدموج عنه نشره هذا الجهاز في الدورة التالية (كمفاتيح الخزنة).
         // إصداران مختلفان للضوابط بالرقم نفسه (null) يكملان إلى مسار التعارض العادي أدناه.
-        const bm = /^bridge:(agent|thread|charter|message)\//.exec(c.key);
+        const bm = /^bridge:(agent|thread|charter|message|post)\//.exec(c.key);
         let mergedValue: unknown = null;
         try {
           if (bm) mergedValue = mergeBridgeValues(bm[1] as BridgeRecordKind, JSON.parse(localContent.toString('utf8')), JSON.parse(incoming.toString('utf8')));

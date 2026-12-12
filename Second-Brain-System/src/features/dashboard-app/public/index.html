@@ -20,6 +20,7 @@
   <script src="/assets/alerts-view.js" defer></script>
   <script src="/assets/reports-view.js" defer></script>
   <script src="/assets/devices-view.js" defer></script>
+  <script src="/assets/room-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -88,7 +89,6 @@
       <button type="button" class="nav-btn" data-action="view" data-view="tasks"><span aria-hidden="true">✅</span><span>المهام</span><span class="badge danger" id="tasksNavBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="vault"><span aria-hidden="true">🔐</span><span>الخزنة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="knowledge"><span aria-hidden="true">🧠</span><span>المعرفة</span></button>
-      <button type="button" class="nav-btn" data-action="view" data-view="bridge"><span aria-hidden="true">🌉</span><span>الجسر</span><span class="badge warn" id="bridgeNavBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="devices"><span aria-hidden="true">🖥️</span><span>الأجهزة</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="emergency"><span aria-hidden="true">🛡️</span><span>العائلة والطوارئ</span></button>
       <button type="button" class="nav-btn" data-action="view" data-view="settings"><span aria-hidden="true">⚙️</span><span>الإعدادات</span></button>
@@ -128,7 +128,15 @@
             <button type="button" class="btn btn-ghost btn-sm" data-action="report-now" data-kind="monthly">📆 هذا الشهر</button>
           </div>
         </div>
+        <!-- 5.4.0 (docs/21): غرفة المشروع: اختيار المشروع يحوّل المحادثة إلى غرفته -->
+        <div class="card room-bar" data-commander-only data-shown-when="0" id="roomBar" hidden>
+          <label for="roomProject">📁 المشروع</label>
+          <select id="roomProject" aria-describedby="roomHint"></select>
+          <span class="small muted" id="roomHint">اختر مشروعاً فتصبح المحادثة غرفته: يقرؤها الوكلاء على كل أجهزتك ويكتبون فيها. وابدأ رسالتك بـ @ لتكتب في الغرفة بلا المساعد.</span>
+        </div>
+        <div class="room-top" id="roomTop" hidden></div>
         <div class="command-grid">
+          <aside class="card room-side" id="roomSide" aria-label="ما سبق في هذا المشروع" hidden></aside>
           <div class="core-card">
             <div class="core-stage">
               <canvas id="coreCanvas" aria-label="النواة المتحركة" role="img"></canvas>

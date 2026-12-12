@@ -43,7 +43,10 @@ export function getConversationRoutes(): RouteDefinition[] {
       path: '/api/conversations',
       requiresSession: true,
       handler: ({ res, query, session }) => {
-        sendJson(res, 200, { conversations: listConversations(session!.vault, readMode(query.get('mode'), false)) });
+        // 5.4.0: ?projectId= لمحادثات غرفة مشروع، و ?projectId= فارغ للعامة (بلا مشروع) غير مُفلترة كما كانت
+        const pid = query.get('projectId');
+        const projectId = pid && /^[A-Za-z0-9_-]{1,120}$/.test(pid) ? pid : undefined;
+        sendJson(res, 200, { conversations: listConversations(session!.vault, readMode(query.get('mode'), false), projectId) });
       },
     },
     {

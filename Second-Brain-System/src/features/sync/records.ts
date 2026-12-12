@@ -439,7 +439,7 @@ function writeRecords(ctx: SyncContext, vault: UnlockedVault, writes: RecordWrit
     if (!kk) throw new Error('سجلات الجسر تحتاج جلسة القائد.');
     const bk = deriveBridgeKey(kk);
     for (const w of bridgeWrites) {
-      const m = /^(agent|thread|charter|message)\/(.+)$/.exec(recordId(w.key));
+      const m = /^(agent|thread|charter|message|post)\/(.+)$/.exec(recordId(w.key));
       if (!m) throw new Error(`مفتاح جسر غير صالح في سجل المزامنة: ${w.key.slice(0, 80)}`);
       const kind = m[1] as BridgeRecordKind;
       if (w.content === null) {

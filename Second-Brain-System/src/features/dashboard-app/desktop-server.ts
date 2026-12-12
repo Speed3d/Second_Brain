@@ -18,6 +18,7 @@ import { detectTtsEngine, warmUpVoice } from '../voice/tts-service.ts';
 import { processDeviceCommandsNow, refreshDeviceStatusNow, syncTick } from '../sync/sync-service.ts';
 import { startDeviceMetricsCollector } from '../devices/device-metrics.ts';
 import { getDeviceRoutes } from './routes/device-routes.ts';
+import { getRoomRoutes } from './routes/room-routes.ts';
 import { installConsoleRedaction, logSystemError, logSystemInfo, rotateLogIfLarge } from '../../core/logger.ts';
 import { getRuntimeVersionStatus, requestServerRestart } from '../../core/runtime-version.ts';
 import { getFolderPermissionStatus, runStartupFolderPermissionCheck } from '../../core/folder-permissions.ts';
@@ -111,6 +112,7 @@ export function buildRouteTable(): RouteDefinition[] {
     ...getVoiceRoutes(),
     ...getSyncRoutes(),
     ...getDeviceRoutes(),
+    ...getRoomRoutes(),
   ];
 }
 
