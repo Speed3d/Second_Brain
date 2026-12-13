@@ -11,6 +11,7 @@
  * ============================================================================
  */
 
+import { machineName, normalizeHost } from './device-host.ts';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -44,7 +45,7 @@ function platformOf(): 'windows' | 'macos' | 'linux' {
 }
 
 function createDeviceIdentity(now: Date): DeviceInfo {
-  const identity = { deviceId: crypto.randomUUID(), deviceName: os.hostname(), platform: platformOf(), createdAt: now.toISOString(), host: os.hostname().trim().split('.')[0].toLowerCase() };
+  const identity = { deviceId: crypto.randomUUID(), deviceName: os.hostname(), platform: platformOf(), createdAt: now.toISOString(), ...(normalizeHost(machineName()) ? { host: normalizeHost(machineName()) } : {}) };
   fs.mkdirSync(dataDir(), { recursive: true });
   writeFileAtomic(path.join(dataDir(), 'device.json'), JSON.stringify(identity, null, 2) + '\n');
   return { deviceId: identity.deviceId, deviceName: identity.deviceName, platform: identity.platform };

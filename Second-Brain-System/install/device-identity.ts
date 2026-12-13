@@ -11,6 +11,7 @@
  * ============================================================================
  */
 
+import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -30,7 +31,23 @@ export interface DeviceIdentity {
 
 /** اسم الحاسوب بصيغة ثابتة (نسخة من src/features/sync/device-host.ts، فالمثبّت لا يستورد من src) */
 function normalizeHost(name: string): string {
-  return String(name || '').trim().split('.')[0].toLowerCase();
+  const n = String(name || '').trim();
+  // 5.6.5 (ISS-080): عنوان الشبكة ليس اسم حاسوب (الماك قد يعطي 192.168.1.5، فخُتم «192») ← غير معروف
+  if (/^\d+(\.\d+)*$/.test(n) || n.includes(':')) return '';
+  return n.split('.')[0].toLowerCase();
+}
+
+/** اسم الحاسوب الثابت: على الماك LocalHostName، وغيره os.hostname() (نسخة من device-host.ts) */
+function machineName(): string {
+  if (process.platform === 'darwin') {
+    try {
+      const local = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      if (local) return local;
+    } catch {
+      // بلا scutil
+    }
+  }
+  return os.hostname();
 }
 
 export type DeviceIdentityPlan =
@@ -65,11 +82,11 @@ function backupPathFor(file: string, label: string, now: Date): string {
 /**
  * Hint بالعربي: يحدد الإجراء دون تغيير أي شيء (يُستخدم في وضع المعاينة أيضاً).
  */
-export function planDeviceIdentity(file: string, platform: DevicePlatform, now: Date = new Date(), hostname: string = os.hostname()): DeviceIdentityPlan {
+export function planDeviceIdentity(file: string, platform: DevicePlatform, now: Date = new Date(), hostname: string = machineName()): DeviceIdentityPlan {
   if (!fs.existsSync(file)) return { kind: 'create' };
   const current = readIdentity(file);
   if (!current) return { kind: 'replace', reason: 'invalid', backupFile: backupPathFor(file, 'invalid', now) };
-  if (current.host && normalizeHost(current.host) !== normalizeHost(hostname)) {
+  if (current.host && normalizeHost(current.host) && normalizeHost(hostname) && normalizeHost(current.host) !== normalizeHost(hostname)) {
     return { kind: 'replace', reason: 'other-host', current, backupFile: backupPathFor(file, `host-${normalizeHost(current.host)}`, now) };
   }
   if (current.platform === platform) return { kind: 'keep', current };
@@ -84,13 +101,13 @@ export function applyDeviceIdentity(
   platform: DevicePlatform,
   deviceName: string,
   now: Date = new Date(),
-  hostname: string = os.hostname(),
+  hostname: string = machineName(),
 ): { plan: DeviceIdentityPlan; identity: DeviceIdentity } {
   const plan = planDeviceIdentity(file, platform, now, hostname);
   if (plan.kind === 'keep') return { plan, identity: plan.current };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (plan.kind === 'replace') fs.renameSync(file, plan.backupFile);
-  const identity: DeviceIdentity = { deviceId: crypto.randomUUID(), deviceName, platform, createdAt: now.toISOString(), host: normalizeHost(hostname) };
+  const identity: DeviceIdentity = { deviceId: crypto.randomUUID(), deviceName, platform, createdAt: now.toISOString(), ...(normalizeHost(hostname) ? { host: normalizeHost(hostname) } : {}) };
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(identity, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, file);

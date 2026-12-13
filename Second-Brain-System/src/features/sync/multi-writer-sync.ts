@@ -27,7 +27,7 @@ import { hlcCompare, hlcParse, hlcReceive, hlcTick, hlcToString, type HlcStamp }
 import { mergeTrust, validateTrustValue, type TrustRecord } from '../devices/device-trust.ts';
 import { mergeBridgeValues } from '../agent-bridge/bridge-merge.ts';
 import { autoMergeContent, hasAutoMerge } from './auto-merge.ts';
-import { checkDeviceHost, normalizeHost } from './device-host.ts';
+import { checkDeviceHost, isAddressLike, machineName, normalizeHost } from './device-host.ts';
 import * as os from 'node:os';
 import type { BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
 import { applyRecordWrites, hashContent, isGeneratedProjectDoc, normalizeObsidianFileNames, OBSIDIAN_LOCAL_ONLY, readLocalRecords, recordKind, recordsFromLegacyEntries, type RecordMap, type RecordWrite } from './records.ts';
@@ -398,7 +398,7 @@ export function publishLocalChanges(ctx: SyncContext, vault: UnlockedVault, inde
     count: changes.length,
     changeFormat: CHANGE_FORMAT,
     appVersion: readAppVersion(),
-    host: normalizeHost(os.hostname()),
+    host: normalizeHost(machineName()) || undefined,
     payload: sealWithKey(JSON.stringify(changes), vault.dataKey),
   };
   writeFileAtomic(path.join(myChangesDir(ctx), name), JSON.stringify(file));
@@ -890,15 +890,16 @@ export function bootstrapFromSnapshotV2(ctx: SyncContext, masterPassword: string
  * Hint بالعربي: 5.6.3 (ISS-078): هل في مجلد دفعات هذا الجهاز دفعة أحدث من آخر ما نشره، كتبها حاسوب آخر؟
  *               (هوية منسوخة تعمل على حاسوبين). ترجع اسم ذلك الحاسوب، أو null. تقرأ رؤوس الدفعات الجديدة وحدها.
  */
-export function foreignOwnBatches(ctx: SyncContext, index: SyncIndex, hostname: string = os.hostname()): string | null {
+export function foreignOwnBatches(ctx: SyncContext, index: SyncIndex, hostname: string = machineName()): string | null {
   if (!index.lastBatch) return null;
   const dir = myChangesDir(ctx);
   if (!fs.existsSync(dir)) return null;
   const me = normalizeHost(hostname);
+  if (!me) return null;
   for (const name of fs.readdirSync(dir)) {
     if (!name.endsWith(BATCH_SUFFIX) || name <= index.lastBatch) continue;
     const head = readSyncJson<{ host?: string }>(path.join(dir, name));
-    if (head?.host && head.host !== me) return head.host;
+    if (head?.host && !isAddressLike(head.host) && head.host !== me) return head.host;
   }
   return null;
 }

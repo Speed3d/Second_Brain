@@ -17,7 +17,7 @@ import * as path from 'node:path';
 import { getSystemRootDir, loadSystemConfig } from '../src/core/config-manager.ts';
 import { isArchiveAhead } from '../src/features/ai-memory/transcript-harvester.ts';
 import { autoMergeContent, mergeAlertValues, mergeTwoFactorItems } from '../src/features/sync/auto-merge.ts';
-import { checkDeviceHost, normalizeHost } from '../src/features/sync/device-host.ts';
+import { checkDeviceHost, isAddressLike, machineName, normalizeHost } from '../src/features/sync/device-host.ts';
 import { bootstrapFromSnapshotV2, cleanSyncLeftovers, createSnapshotV2, findSyncLeftovers, foreignOwnBatches, resolveAllConflicts, runSyncCycle } from '../src/features/sync/multi-writer-sync.ts';
 import type { SyncContext } from '../src/features/sync/sync-context.ts';
 import { listConflicts, listTrash, readSyncIndex } from '../src/features/sync/sync-store.ts';
@@ -184,6 +184,19 @@ export async function runSyncAfterJoinTests(): Promise<string[]> {
     assert.equal(blocked.published + blocked.applied, 0, 'والمنسوخة لا تنشر ولا تدمج');
     assert.match(blocked.warnings.join(' '), /منسوخة من حاسوب آخر/, 'وتشرح السبب');
     assert.ok(cycle(N, boot.vault, { hostname: 'PcHome' }).warnings.every((w) => !/منسوخة/.test(w)), 'وعلى حاسوبها تعمل');
+    // 5.6.5 (ISS-080): الماك أعطى عنوان شبكة اسماً (192.168.1.5) فخُتم «192»
+    assert.deepEqual([isAddressLike('192.168.1.5'), isAddressLike('192'), isAddressLike('fe80::1'), isAddressLike('MacBook-M5.local')], [true, true, true, false], 'عنوان الشبكة يُعرف');
+    assert.equal(normalizeHost('192.168.1.5'), '', 'ولا يُعدّ اسم حاسوب');
+    assert.ok(machineName('win32').length > 0, 'واسم الحاسوب الثابت متاح');
+    const macDir = path.join(base, 'mac-id');
+    const macFile = path.join(macDir, 'device.json');
+    writeFixtureFile(macFile, JSON.stringify({ deviceId: 'id-mac', deviceName: 'MacBook-M5', platform: 'macos', createdAt: 'x', host: '192' }));
+    assert.deepEqual(checkDeviceHost(macDir, '192.168.1.7'), { copiedFrom: null, stamped: false }, 'والحاسوب باسم عنوان شبكة: لا حكم ولا ختم');
+    assert.deepEqual(checkDeviceHost(macDir, 'MacBook-M5'), { copiedFrom: null, stamped: true }, 'والختم الرقمي الخاطئ يُصحَّح ولا يُعدّ نسخاً');
+    assert.equal(JSON.parse(read(macFile)).host, 'macbook-m5');
+    assert.deepEqual(checkDeviceHost(macDir, '10.0.0.3'), { copiedFrom: null, stamped: false }, 'وتغيّر عنوان الشبكة بعدها لا يوقف المزامنة');
+    writeFixtureFile(path.join(base, 'inst2', 'device.json'), JSON.stringify({ deviceId: 'mac', deviceName: 'MacBook-M5', platform: 'macos', createdAt: 'x', host: '192' }));
+    assert.equal(planDeviceIdentity(path.join(base, 'inst2', 'device.json'), 'macos', new Date(), 'MacBook-M5').kind, 'keep', 'والمثبّت لا يستبدل هوية ختمها رقمي');
     // دفعة غريبة في مجلد الجهاز نفسه (هوية منسوخة تعمل هناك)
     const idxN = readSyncIndex(N)!;
     const myDir = path.join(syncRoot, 'changes', 'id-PcHome');
@@ -191,6 +204,9 @@ export async function runSyncAfterJoinTests(): Promise<string[]> {
     assert.equal(foreignOwnBatches(N, idxN, 'PcHome'), 'laptop-copy', 'دفعة كتبها حاسوب آخر بالهوية نفسها تُكشف');
     fs.rmSync(path.join(myDir, '999999999999999-000001.enc.json'));
     assert.equal(foreignOwnBatches(N, idxN, 'PcHome'), null, 'ودفعات الجهاز نفسه لا تُعدّ غريبة');
+    writeFixtureFile(path.join(myDir, '999999999999999-000002.enc.json'), JSON.stringify({ format: 'second-brain-sync-changes', host: '192', batch: 'y' }));
+    assert.equal(foreignOwnBatches(N, idxN, 'PcHome'), null, 'ودفعة مختومة بعنوان شبكة لا تُعدّ غريبة');
+    fs.rmSync(path.join(myDir, '999999999999999-000002.enc.json'));
     // المثبّت: ملف منسوخ من حاسوب آخر يُستبدل
     const instFile = path.join(base, 'inst', 'device.json');
     writeFixtureFile(instFile, JSON.stringify({ deviceId: 'copied', deviceName: 'Laptop', platform: 'windows', createdAt: 'x', host: 'laptop' }));
