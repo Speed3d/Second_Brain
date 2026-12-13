@@ -672,3 +672,7 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .decide-box textarea { width: 100%; }
 .diff-dialog { width: min(1000px, 96vw); }
 .diff-dialog pre.diff { max-height: 70vh; overflow: auto; white-space: pre; font-size: 12px; }
+
+/* 5.6.2: ربط جهاز جديد */
+#vaultJoin { border-color: var(--accent, #3aa); }
+#vaultSetup .warn { color: var(--amber); }

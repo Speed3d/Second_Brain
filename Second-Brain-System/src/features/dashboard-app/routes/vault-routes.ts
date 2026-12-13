@@ -42,6 +42,8 @@ import {
   recordUnlockSuccess,
 } from '../session-manager.ts';
 import { syncOnUnlock, syncTick } from '../../sync/sync-service.ts';
+import { checkJoin, joinDevice } from '../../sync/device-join.ts';
+import { detectDriveFolders } from './sync-routes.ts';
 
 const ALLOWED_CATEGORIES: VaultSecretItem['category'][] = ['email_account', 'password', 'api_key', 'recovery_code', 'billing'];
 
@@ -98,6 +100,43 @@ export function getVaultRoutes(): RouteDefinition[] {
           // 3.0.0: صيغة الخزنة (2 قبل الترقية، 3 مع الخزنة العائلية) وعدد أسرار العائلة
           ...describeFamilyVault(session?.vault ?? null),
         });
+      },
+    },
+    // 5.6.2: «🔗 اربط هذا الجهاز بأجهزتي» (جهاز بلا خزنة يأخذ خزنة القائد من أحدث نسخة كاملة على Drive)
+    {
+      method: 'GET',
+      path: '/api/vault/join-check',
+      handler: ({ res, query }) => {
+        // جهاز عليه خزنة: لا شيء غير ذلك (لا اسم جهاز ولا مجلدات)
+        if (vaultExists()) return sendJson(res, 200, { vaultExists: true });
+        const suggested = detectDriveFolders();
+        const folder = (query.get('folder') ?? '').trim() || suggested[0] || '';
+        sendJson(res, 200, { ...checkJoin(folder), suggestedFolders: suggested });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/vault/join',
+      handler: ({ res, body }) => {
+        assertUnlockAllowed();
+        const folder = readString(body, 'folder', 500).trim();
+        const masterPassword = readString(body, 'masterPassword', 512);
+        if (!masterPassword) throw new HttpError(400, 'اكتب كلمة المرور الرئيسية.');
+        try {
+          const r = joinDevice(folder, masterPassword);
+          recordUnlockSuccess();
+          sendJson(res, 200, {
+            ok: true,
+            messageAr: `🔗 رُبط «${r.deviceName}» بأجهزتك: ${countAr(r.records, AR_COUNT.record)} من آخر نسخة كاملة، والمزامنة مفعّلة. افتح الخزنة الآن بكلمة المرور.`,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/كلمة المرور الرئيسية غير صحيحة/.test(msg)) {
+            recordUnlockFailure();
+            throw new HttpError(401, msg);
+          }
+          throw new HttpError(409, msg);
+        }
       },
     },
     {

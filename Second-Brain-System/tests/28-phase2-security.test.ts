@@ -42,11 +42,14 @@ import { ensureTestVault, setupIsolatedTestEnvironment, writeFixtureFile } from 
  * - صفحات الطباعة لمرة واحدة برمز عشوائي 48 حرفاً.
  * - الصوت يعمل بلا خزنة (ينطق نصاً يرسله المتصل، بلا بيانات).
  * - 3.9.10 (ISS-053): /api/state عام لكنه بلا جلسة لا يعيد إلا الهوية العامة؛ والمساعد وصفحة المشروع وإعادة الفحص صارت تحتاج جلسة.
+ * - 5.6.2: ربط جهاز جديد (join-check و join): لجهاز بلا خزنة وحده (كـ setup)، والربط بكلمة المرور الرئيسية وإبطاء الفتح الخاطئ نفسه،
+ *   ولا يفتح جلسة. والفحص على جهاز عليه خزنة لا يعيد إلا أن الخزنة موجودة.
  */
 const PUBLIC_ROUTES = [
   'GET /', 'GET RE:assets', 'GET /api/state', 'GET /api/health',
   'POST /api/settings/auth', 'POST /api/settings/lock', 'GET /api/settings', 'POST /api/settings',
   'GET /api/vault/status', 'POST /api/vault/setup', 'POST /api/vault/unlock', 'POST /api/vault/lock',
+  'GET /api/vault/join-check', 'POST /api/vault/join',
   'GET /api/assistant/providers',
   'GET RE:emergency-kit-print', 'GET /api/emergency/backups', 'POST /api/emergency/restore', 'POST /api/emergency/restore-drill',
   'GET /api/passkeys/status', 'POST /api/passkeys/unlock/begin', 'POST /api/passkeys/unlock/finish', 'GET RE:two-factor-print',

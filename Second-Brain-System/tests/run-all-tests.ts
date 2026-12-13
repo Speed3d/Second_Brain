@@ -71,6 +71,7 @@ import { runProjectRoomTests } from './56-project-room.test.ts';
 import { runRoomMentionsTests } from './57-room-mentions.test.ts';
 import { runTaskTeamTests } from './58-task-team.test.ts';
 import { runWorkflowManagerTests } from './59-workflow-manager.test.ts';
+import { runDeviceJoinTests } from './60-device-join.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -376,6 +377,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '59. اختبارات مدير العمل (المحرّكات ومحاكياها بلا أوامر طرفية ومجلد agy المؤقت الخاص، والتسلسل: الخطة واعتمادها والتنفيذ بإيداع محلي ورفض المراجع والإعادة والتدقيق بالاثنين والاعتماد النهائي، و«كل خطوة» و«أعد بملاحظة»، والإيقاف والاستئناف والأعطال، والتنبيهات، والمسارات، والتفرّع من الرئيسي)',
       file: 'tests/59-workflow-manager.test.ts',
       runner: runWorkflowManagerTests,
+    },
+    {
+      name: '60. اختبارات ربط جهاز جديد (الفحص بحالاته، والربط بكلمة المرور من أحدث نسخة كاملة على Drive، والخاطئة لا تكتب شيئاً، وهوية الجهاز والمزامنة، ولا ربط فوق خزنة، والفتح العادي بعده، والواجهة وتحذير الخزنة المنفصلة)',
+      file: 'tests/60-device-join.test.ts',
+      runner: runDeviceJoinTests,
     },
   ];
 

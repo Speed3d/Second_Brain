@@ -704,7 +704,8 @@ export function mergeIncoming(
 
 // ===================== الضغط والإقلاع =====================
 
-function listSnapshotsV2(ctx: SyncContext): string[] {
+/** 5.6.2: أسماء النسخ الكاملة (2.0) على مجلد المزامنة، الأقدم أولاً (لشاشة ربط جهاز جديد) */
+export function listSnapshotsV2(ctx: SyncContext): string[] {
   const dir = snapshotsV2Dir(ctx);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((n) => n.endsWith(BATCH_SUFFIX)).sort();

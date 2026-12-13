@@ -2740,9 +2740,36 @@
     node.hidden = !shown || (node.hasAttribute('data-commander-only') && !isCommander());
   }
 
+  // ===================== 5.6.2: ربط جهاز جديد =====================
+  const joinUi = { checked: false, snapshots: 0 };
+
+  async function runJoinCheck() {
+    joinUi.checked = true;
+    const form = $('[data-form="join"]');
+    if (!form) return;
+    const out = $('#joinCheck');
+    out.textContent = '⏳ أفحص…';
+    let r;
+    try {
+      r = await api('/api/vault/join-check?folder=' + encodeURIComponent(form.elements.folder.value.trim()));
+    } catch (err) {
+      out.textContent = '❌ ' + err.message;
+      return;
+    }
+    if (!form.elements.folder.value && r.folder) form.elements.folder.value = r.folder;
+    $('#joinFolders').replaceChildren(...(r.suggestedFolders || []).map((f) => el('option', { attrs: { value: f } })));
+    joinUi.snapshots = r.snapshots;
+    out.textContent = r.problemAr
+      ? '⚠️ ' + r.problemAr
+      : '✅ وُجدت نسخة كاملة من خزنتك' + (r.newestAt ? ' (أحدثها ' + formatDateAr(r.newestAt) + ')' : '') + '. هذا الجهاز: «' + r.device.name + '»' + (r.device.ready ? '' : ' (تُنشأ هويته عند الربط)') + '.';
+  }
+
   function renderVaultChrome() {
     const v = state.vault;
     $('#vaultSetup').hidden = v.exists;
+    // 5.6.2: جهاز بلا خزنة: «🔗 اربط هذا الجهاز» أولاً
+    $('#vaultJoin').hidden = v.exists;
+    if (!v.exists && !joinUi.checked) runJoinCheck();
     $('#vaultUnlock').hidden = !v.exists || v.unlocked;
     $('#vaultOpen').hidden = !v.unlocked;
     $('#vaultToolbar').hidden = !v.unlocked;
@@ -3847,12 +3874,22 @@
         loadState();
       });
     },
+    async join(form, btn) {
+      await busy(btn, async () => {
+        const r = await api('/api/vault/join', formData(form));
+        form.reset();
+        toast(r.messageAr, 'ok', 12000);
+        await refreshVault();
+      });
+    },
     async setup(form, btn) {
       const v = formData(form);
       if (v.masterPassword !== v.confirmPassword) {
         toast('تأكيد كلمة المرور غير مطابق.', 'error');
         return;
       }
+      // 5.6.2: على Drive نسخة من خزنتك ← تأكيد قبل إنشاء خزنة منفصلة
+      if (joinUi.snapshots > 0 && !window.confirm('على Google Drive نسخة من خزنتك على أجهزة أخرى. إنشاء خزنة جديدة هنا يفصل هذا الجهاز عنها. الصحيح غالباً «🔗 اربط هذا الجهاز». هل تريد خزنة منفصلة فعلاً؟')) return;
       await busy(btn, async () => {
         const data = await api('/api/vault/setup', v);
         form.reset();
@@ -4175,6 +4212,7 @@
       applySound(on);
       store.set('sound', on);
     },
+    'join-check': () => runJoinCheck(),
     'room-new-task': () => room.projectId && roomView() && roomView().openTaskDialog(room.projectId, ''),
     'clear-chat': (b) => (b.dataset.mode === 'commander' && room.projectId ? newRoomConversation() : clearChat(b.dataset.mode)),
     'portal-new': (b) => openPortalDialog(b.dataset.category),

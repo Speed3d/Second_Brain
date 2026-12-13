@@ -317,8 +317,24 @@
           </div>
         </div>
 
+        <div class="card narrow" id="vaultJoin" hidden>
+          <h2>🔗 لك خزنة على جهاز آخر؟ اربط هذا الجهاز بأجهزتك</h2>
+          <p class="small muted">لجهاز جديد (مثل المكتبي): يأخذ خزنتك من أحدث نسخة كاملة على Google Drive بكلمة المرور الرئيسية، ثم تتزامن معه أجهزتك. ثبّت Google Drive for desktop وسجّل الدخول أولاً.</p>
+          <form data-form="join" class="stack">
+            <label>مجلد المزامنة في Google Drive<input name="folder" dir="ltr" list="joinFolders" placeholder="G:\My Drive\Second Brain" required /></label>
+            <datalist id="joinFolders"></datalist>
+            <p class="small" id="joinCheck" role="status"></p>
+            <label>كلمة المرور الرئيسية (نفسها على أجهزتك الأخرى)<input type="password" name="masterPassword" autocomplete="current-password" required /></label>
+            <div class="card-actions">
+              <button type="button" class="btn btn-ghost" data-action="join-check">🔍 افحص المجلد</button>
+              <button type="submit" class="btn btn-primary">🔗 اربط هذا الجهاز</button>
+            </div>
+          </form>
+        </div>
+
         <div class="card narrow" id="vaultSetup" hidden>
           <h2>إنشاء الخزنة لأول مرة</h2>
+          <p class="warn">⚠️ أنشئ خزنة جديدة فقط إن لم تكن لك خزنة على أي جهاز. إن كانت لك فاستعمل «🔗 اربط هذا الجهاز» أعلاه، وإلا صار لهذا الجهاز خزنة منفصلة لا تتزامن مع أجهزتك.</p>
           <ol class="steps">
             <li>اختر كلمة مرور رئيسية قوية لا تستخدمها في أي مكان آخر.</li>
             <li>سيظهر <strong>مفتاح الطوارئ</strong> لزوجتك مرة واحدة فقط.</li>
