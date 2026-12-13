@@ -38,13 +38,28 @@
           ]),
         ],
       });
+      const ho = d.handoff;
       const handoff = el('div', {
         className: 'card room-card',
         children: [
           el('h2', { text: '🧭 أين وصلنا' }),
-          d.handoff
-            ? el('p', { className: 'pre-wrap', text: d.handoff.summaryAr })
-            : el('p', { className: 'small muted', text: 'تظهر هنا خلاصة دقيقة بعد كل خطوة عمل: ماذا رُفع، وعلى أي فرع، ومتى، وما التالي. ويكتبها «مدير العمل» حين تبدأ أول مهمة (قريباً).' }),
+          ho
+            ? el('div', {
+                children: [
+                  el('div', { className: 'progress', attrs: { role: 'progressbar', 'aria-valuenow': String(ho.percent), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'نسبة الإنجاز' }, children: [(() => { const bar = el('span'); bar.style.width = ho.percent + '%'; return bar; })()] }),
+                  el('p', { className: 'pre-wrap', text: ho.summaryAr }),
+                  el('p', { className: 'small muted', text: 'آخر تحديث: ' + h.formatDate(ho.at) + ' · ' + ho.device + (ho.here ? '' : ' · تُنفَّذ على «' + ho.runDevice + '»') }),
+                  el('div', {
+                    className: 'card-actions',
+                    children: [
+                      ho.canContinueHere ? h.button('▶️ أكمل من هنا', 'btn-primary btn-sm', (e) => continueTask(ho.taskId, e.currentTarget)) : null,
+                      ho.canMerge ? h.button('🔀 ادمج في «' + (ho.baseBranch || 'الرئيسي') + '»', 'btn-primary btn-sm', (e) => mergeTaskUi(ho.taskId, ho.baseBranch, ho.branch, e.currentTarget)) : null,
+                      h.button('🛠 افتح المهمة', 'btn-ghost btn-sm', () => openTaskPanel(ho.taskId)),
+                    ],
+                  }),
+                ],
+              })
+            : el('p', { className: 'small muted', text: 'تظهر هنا خلاصة دقيقة بعد كل خطوة عمل: ماذا رُفع، وعلى أي فرع، ومتى، وما التالي. يكتبها «مدير العمل» حين تبدأ أول مهمة.' }),
           d.posts.length ? el('p', { className: 'small muted', text: 'آخر نشاط في الغرفة: ' + h.formatDate(d.posts[d.posts.length - 1].createdAt) + ' · ' + d.posts[d.posts.length - 1].fromName }) : null,
         ],
       });
@@ -90,8 +105,10 @@
               className: 'card-actions',
               children: [
                 t.status === 'waiting' ? h.button('✋ قرارك', 'btn-primary btn-sm', () => openTaskPanel(t.id)) : null,
-                t.status === 'ready' || t.status === 'stopped' ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary btn-sm', (e) => startTask(t.id, e.currentTarget)) : null,
-                t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost btn-sm', (e) => stopTask(t.id, e.currentTarget)) : null,
+                (t.status === 'ready' || t.status === 'stopped') && t.here ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary btn-sm', (e) => startTask(t.id, e.currentTarget)) : null,
+                (t.status === 'ready' || t.status === 'stopped') && !t.here ? h.button('▶️ أكمل من هنا', 'btn-primary btn-sm', (e) => continueTask(t.id, e.currentTarget)) : null,
+                t.status === 'running' && t.here ? h.button('⏹️ أوقف', 'btn-ghost btn-sm', (e) => stopTask(t.id, e.currentTarget)) : null,
+                t.status === 'done' && !t.merged ? h.button('🔀 ادمج', 'btn-ghost btn-sm', (e) => mergeTaskUi(t.id, t.baseBranch, t.branch, e.currentTarget)) : null,
                 t.status !== 'done' && t.status !== 'cancelled'
                   ? h.button('✖️ إلغاء', 'btn-ghost btn-sm', async (e) => {
                       if (!window.confirm('إلغاء المهمة «' + t.title + '»؟ الفرع يبقى في المستودع كما هو.')) return;
@@ -172,6 +189,41 @@
       }
     }
 
+    /** 5.7.0: «▶️ أكمل من هنا»: يجلب الفرع وينقل المهمة إلى هذا الجهاز */
+    async function continueTask(id, btn, dirtyAction, box) {
+      if (btn) btn.disabled = true;
+      try {
+        const r = await h.api('/api/room/task/continue', { id: id, dirtyAction: dirtyAction || null });
+        h.toast(r.messageAr, 'ok', 8000);
+        h.onTaskChanged();
+        return true;
+      } catch (err) {
+        if (err.data && err.data.needsDirtyChoice) {
+          const target = box || openNoticeDialog('تغييرات غير مودَعة');
+          showDirtyChoice(target, err, (action) => continueTask(id, null, action, target), () => target.closest('dialog') && target.closest('dialog').close());
+        } else h.toast('❌ ' + err.message, 'error', 10000);
+        return false;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /** 5.7.0: «🔀 ادمج في الرئيسي» بعد الاعتماد النهائي، بتأكيد */
+    async function mergeTaskUi(id, base, branch, btn) {
+      if (!window.confirm('دمج ' + branch + ' في «' + (base || 'الرئيسي') + '» ورفعه إلى المستودع البعيد؟ هذا يغيّر الفرع الرئيسي لمشروعك.')) return false;
+      if (btn) btn.disabled = true;
+      try {
+        h.toast((await h.api('/api/room/task/merge', { id: id })).messageAr, 'ok', 10000);
+        h.onTaskChanged();
+        return true;
+      } catch (err) {
+        h.toast('❌ ' + err.message, 'error', 12000);
+        return false;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function stopTask(id, btn) {
       if (btn) btn.disabled = true;
       try {
@@ -219,7 +271,7 @@
                 className: 'small',
                 children: [
                   el('span', { text: '📁 ' + s.files.length + ' ملفاً: ' + s.files.slice(0, 6).join('، ') + (s.files.length > 6 ? '…' : '') + ' ' }),
-                  s.commit && here ? h.button('عرض الفرق', 'btn-ghost btn-sm', () => showDiff(task.id, s.id)) : null,
+                  s.commit ? h.button('عرض الفرق', 'btn-ghost btn-sm', () => showDiff(task.id, s.id)) : null,
                 ],
               })
             : null,
@@ -300,6 +352,7 @@
                       h.button(finalWait ? '✅ اعتمد نهائياً' : '✅ اعتمد', 'btn-primary', (e) => decide('approve', e.currentTarget)),
                       h.button(t.waiting.kind === 'plan' ? '↩️ أعد الخطة بملاحظة' : '↩️ أعد إلى المنفّذ بملاحظة', 'btn-ghost', (e) => decide('redo', e.currentTarget)),
                       h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))),
+                      r.here ? null : h.button('📲 انقلها إلى هذا الجهاز', 'btn-ghost', (e) => continueTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))),
                     ],
                   }),
                 ],
@@ -307,8 +360,11 @@
             : el('div', {
                 className: 'card-actions',
                 children: [
-                  t.status === 'ready' || t.status === 'stopped' ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary', (e) => startTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
-                  t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                  (t.status === 'ready' || t.status === 'stopped') && r.here ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary', (e) => startTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
+                  (t.status === 'ready' || t.status === 'stopped') && !r.here ? h.button('▶️ أكمل من هنا', 'btn-primary', (e) => continueTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
+                  t.status === 'running' && r.here ? h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                  t.status === 'done' && !t.merged ? h.button('🔀 ادمج في «' + (t.baseBranch || 'الرئيسي') + '»', 'btn-primary', (e) => mergeTaskUi(t.id, t.baseBranch, t.branch, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                  t.status === 'done' && t.merged ? el('span', { className: 'small ok', text: '🔀 دُمجت في «' + t.baseBranch + '» (' + t.merged.commit.slice(0, 10) + ')' + (t.merged.pushed ? ' ورُفعت' : '') }) : null,
                 ],
               });
         const dirtyBox = el('div', { className: 'card dirty-box', attrs: { hidden: '' } });
@@ -320,6 +376,7 @@
           el('p', { className: 'small muted', text: t.rolesAr }),
           t.goal ? el('p', { className: 'small', text: '🎯 ' + t.goal }) : null,
           t.status !== 'waiting' && t.statusNoteAr ? el('p', { className: 'small muted', text: t.statusNoteAr }) : null,
+          t.handoff ? el('details', { className: 'small', children: [el('summary', { text: '🧭 أين وصلنا · ' + t.handoff.percent + '%' }), el('p', { className: 'pre-wrap', text: t.handoff.summaryAr })] }) : null,
           steps.length ? el('ol', { className: 'plain-list steps', children: steps }) : el('p', { className: 'muted', text: 'لم تبدأ بعد: «▶️ شغّل» يبدأ بالتخطيط.' }),
           actions,
           dirtyBox,

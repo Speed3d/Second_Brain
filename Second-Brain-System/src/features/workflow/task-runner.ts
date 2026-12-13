@@ -10,18 +10,20 @@
  *               - «↩️ أعد مع ملاحظة»: الخطة تُعاد خطةً، وغيرها يعود إلى المنفّذ بملاحظتك.
  *               - الإيقاف والانقطاع وحد الاشتراك: الخطوة «متوقفة» بسببها، و«▶️ أكمل» يعيدها.
  *               - بعد كل خطوة: رسالة في الغرفة. وعند الانتظار والاكتمال والتوقف: تنبيه وإشعار.
- *               - الحالة كلها في سجل المهمة (task/<id>)، فتظهر على كل الأجهزة. والدمج في الرئيسي في 5.7.0.
+ *               - الحالة كلها في سجل المهمة (task/<id>)، فتظهر على كل الأجهزة.
+ *               - 5.7.0: بعد كل خطوة رفع فرع المهمة وتحديث «🧭 أين وصلنا» (يقرؤها القائد وكل دور قبل أن يبدأ)،
+ *                 و«▶️ أكمل من هنا» ينقل المهمة إلى جهاز آخر (يجلب الفرع ويكمل)، و«🔀 ادمج في الرئيسي» بعد الاعتماد النهائي.
  * ============================================================================
  */
 
 import * as crypto from 'node:crypto';
 import { readBridge, resolveBridgeDir, writeBridgeRecord } from '../agent-bridge/bridge-store.ts';
-import type { StepRecord, TaskRecord } from '../agent-bridge/bridge-types.ts';
+import { TASK_STATUS_LABELS_AR, type StepRecord, type TaskHandoff, type TaskRecord } from '../agent-bridge/bridge-types.ts';
 import { UNTRUSTED_RULE_AR, wrapUntrusted } from '../assistant/untrusted-content.ts';
 import { emitAutomationEvent } from '../automation/event-bus.ts';
 import { listRoomPosts, postToRoom } from '../project-room/room-service.ts';
 import { redactSecrets } from '../../shared/secret-redaction.ts';
-import { branchDiff, changedFiles, commitDiff, commitTaskStep, gitState, resolveDirty, switchToTaskBranch, type DirtyAction } from './git-ops.ts';
+import { branchDiff, changedFiles, commitDiff, commitTaskStep, fetchTaskBranch, gitState, mergeTaskBranch, pushTaskBranch, resolveDirty, switchToTaskBranch, type DirtyAction, type PushResult } from './git-ops.ts';
 import { ROLE_LABELS_AR, RunnerError, runStep, type LocalTarget, type Role, type RunInput, type RunResult } from './runners.ts';
 import { DirtyRepoError, engineLabelAr } from './task-service.ts';
 
@@ -167,6 +169,8 @@ export function buildStepPrompt(task: TaskRecord, role: Role, noteAr: string, ct
     const ex = lastDone(task, 'execute');
     return ex?.commit ? ` وآخر إيداع للتنفيذ ${ex.commit.slice(0, 10)} غيّر: ${ex.files.slice(0, 20).join('، ')}.` : '';
   })()}`);
+  // 5.7.0: «أين وصلنا»: يعرف الدور ما قبله ولو جرى على جهاز آخر
+  if (task.handoff?.summaryAr) parts.push(wrapUntrusted('أين وصلنا (من Second Brain)', task.handoff.summaryAr, 3000));
   const plan = lastDone(task, 'plan');
   if (plan && role !== 'plan') parts.push(`الخطة المعتمدة (اعتمدها القائد):\n${plan.text}`);
   if (role === 'plan' && plan) parts.push(wrapUntrusted('الخطة السابقة', plan.text, 12000));
@@ -221,6 +225,101 @@ function short(s: string, n: number): string {
 }
 
 /**
+ * Hint بالعربي: 5.7.0: نص المراجع للعرض بلا سطر الحكم بصيغة JSON (كان يظهر خاماً مكرّراً في الغرفة).
+ *               الحكم نفسه يُعرض سطراً مفهوماً («✅ الحكم: مقبول»)، والنص الخام يبقى في الخطوة للمدقّق.
+ */
+export function stripVerdictJson(text: string): string {
+  return String(text || '')
+    .replace(/```(?:json)?\s*\{[\s\S]*?"verdict"[\s\S]*?\}\s*```/g, '')
+    .split('\n')
+    .filter((line) => {
+      const l = line.trim();
+      if (!l.startsWith('{') || !l.includes('"verdict"')) return true;
+      try {
+        JSON.parse(l);
+        return false;
+      } catch {
+        return true;
+      }
+    })
+    .join('\n')
+    .trim();
+}
+
+/** نسبة الإنجاز من مرحلة المهمة */
+export function percentOf(task: TaskRecord): number {
+  if (task.status === 'done') return task.merged ? 100 : 95;
+  if (task.waiting?.kind === 'final') return 90;
+  const last = [...task.steps].reverse().find((s) => s.status === 'done');
+  if (!last) return 0;
+  if (last.role === 'plan') return last.decision?.kind === 'approve' ? 30 : 20;
+  return { execute: 50, review: 65, audit: 85 }[last.role as 'execute' | 'review' | 'audit'] ?? 0;
+}
+
+function nextLineAr(task: TaskRecord): string {
+  if (task.status === 'done') return task.merged ? `اكتملت ودُمجت في «${task.baseBranch || 'الرئيسي'}».` : `اكتملت واعتمدتها: «🔀 ادمج في ${task.baseBranch || 'الرئيسي'}» حين تريد.`;
+  if (task.status === 'cancelled') return 'أُلغيت.';
+  if (task.status === 'waiting' || task.status === 'running') return task.statusNoteAr;
+  if (task.status === 'stopped') return `${task.statusNoteAr} «▶️ أكمل» على «${task.runDevice.name}»، أو «▶️ أكمل من هنا» على جهاز آخر.`;
+  const n = decideNext(task);
+  return n.action === 'run' ? `${ROLE_LABELS_AR[n.role]} (${engineLabelAr(n.engine)}) حين تضغط «▶️ أكمل».` : task.statusNoteAr;
+}
+
+/**
+ * Hint بالعربي: 5.7.0: «🧭 أين وصلنا» من حالة المهمة (دالة نقية): ماذا رُفع وأين ومتى، وآخر عمل، والتالي، والملفات، والنسبة.
+ *               push = نتيجة آخر رفع (null = لم يُرفع شيء الآن، فتبقى حالة الرفع السابقة).
+ */
+export function buildHandoff(task: TaskRecord, push: PushResult | null, deviceName: string, at: string): TaskHandoff {
+  const prev = task.handoff;
+  const pushed = push ? push.pushed : (prev?.pushed ?? false);
+  const commit = (push?.commit || prev?.commit || '').slice(0, 64);
+  const pushedAt = push?.pushed ? at : (prev?.pushedAt ?? '');
+  const remoteNoteAr = (push ? push.noteAr : (prev?.remoteNoteAr ?? '')).slice(0, 600);
+  const files = [...new Set(task.steps.filter((s) => s.role === 'execute' && s.status === 'done').flatMap((s) => s.files))].slice(0, 100);
+  const commits = task.steps.filter((s) => s.role === 'execute' && s.commit).length;
+  const last = [...task.steps].reverse().find((s) => s.status !== 'running') ?? null;
+  const lastWorkAr = last
+    ? short(
+        `${ROLE_LABELS_AR[last.role]} · ${engineLabelAr(last.engine)} على «${last.device}»${last.status === 'done' ? '' : ` (${last.status === 'stopped' ? 'متوقفة' : 'تعثّرت'}: ${last.errorAr})`}: ${(stripVerdictJson(last.text).split('\n').find((l) => l.trim()) ?? '').trim()}${last.verdict ? ` — ${last.verdict.accepted ? 'الحكم: مقبول' : 'الحكم: يحتاج تعديلاً'}` : ''}`,
+        600
+      )
+    : 'لم تبدأ بعد.';
+  const nextAr = short(nextLineAr(task), 600);
+  const percent = percentOf(task);
+  const pushLine = !task.branch
+    ? 'لا فرع بعد.'
+    : pushed
+      ? `رُفع: ${commits ? `${commits} إيداع تنفيذ` : 'الفرع'} على \`${task.branch}\`${commit ? `، آخره ${commit.slice(0, 10)}` : ''} بتاريخ ${pushedAt.slice(0, 16).replace('T', ' ')} من «${deviceName}».`
+      : `لم يُرفع بعد: ${remoteNoteAr || 'العمل على هذا الجهاز وحده حتى الآن.'}`;
+  const summaryAr = [
+    `«${task.title}» · ${percent}% · ${TASK_STATUS_LABELS_AR[task.status]}`,
+    `- ${pushLine}`,
+    `- آخر عمل: ${lastWorkAr}`,
+    `- التالي: ${nextAr}`,
+    files.length ? `- الملفات: ${files.slice(0, 15).join('، ')}${files.length > 15 ? '…' : ''}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return { summaryAr: summaryAr.slice(0, 6000), at, percent, pushed, pushedAt, commit, device: deviceName, lastWorkAr, nextAr, files, remoteNoteAr };
+}
+
+/** يكتب «أين وصلنا» بعد رفع اختياري */
+function refreshHandoff(ctx: RunContext, id: string, push: PushResult | null): TaskRecord | null {
+  const at = (ctx.now?.() ?? new Date()).toISOString();
+  return update(ctx, id, (t) => ({ ...t, handoff: buildHandoff(t, push, ctx.device.name, at) }));
+}
+
+/** رفع فرع المهمة (لا يرمي) */
+function pushNow(ctx: RunContext, task: TaskRecord): PushResult | null {
+  if (!task.branch) return null;
+  try {
+    return pushTaskBranch(ctx.projectPath, task.branch);
+  } catch (err) {
+    return { pushed: false, commit: '', noteAr: `تعذّر الرفع: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` };
+  }
+}
+
+/**
  * Hint بالعربي: حلقة التشغيل: تنفّذ الأدوار حتى انتظار القائد، أو توقف، أو نهاية.
  */
 async function loop(id: string, ctx: RunContext, ac: AbortController): Promise<void> {
@@ -234,7 +333,10 @@ async function loop(id: string, ctx: RunContext, ac: AbortController): Promise<v
       return;
     }
     if (next.action === 'wait') {
-      const saved = update(ctx, id, (t) => ({ ...t, status: 'waiting', waiting: { kind: next.kind, stepId: next.stepId }, statusNoteAr: next.noteAr }));
+      const saved = update(ctx, id, (t) => {
+        const w: TaskRecord = { ...t, status: 'waiting', waiting: { kind: next.kind, stepId: next.stepId }, statusNoteAr: next.noteAr };
+        return { ...w, handoff: buildHandoff(w, null, ctx.device.name, now().toISOString()) };
+      });
       if (saved) {
         say(ctx, saved, `✋ «${saved.title}»: ${next.noteAr}`);
         emit('workflow.waiting', saved, ctx, next.noteAr, `${next.kind}:${next.stepId}`);
@@ -292,13 +394,18 @@ async function loop(id: string, ctx: RunContext, ac: AbortController): Promise<v
         const extra = changedFiles(ctx.projectPath).filter((f) => !before.includes(f));
         if (extra.length) denials.push(`غيّر ملفات وهو دور قراءة: ${extra.slice(0, 10).join('، ')}`);
       }
-      const saved = finish({ status: 'done', text: r.text.slice(0, 40000), denials, verdict: r.verdict, files, commit }, {});
-      if (!saved) return;
-      const verdictLine = r.verdict ? `\n${r.verdict.accepted ? '✅ الحكم: مقبول' : '↩️ الحكم: يحتاج تعديلاً'}` : '';
+      const done = finish({ status: 'done', text: r.text.slice(0, 40000), denials, verdict: r.verdict, files, commit }, {});
+      if (!done) return;
+      // 5.7.0: رفع فرع المهمة بعد كل خطوة، ثم «أين وصلنا»
+      const push = pushNow(ctx, done);
+      const saved = refreshHandoff(ctx, id, push) ?? done;
+      const verdictLine = r.verdict ? `\n${r.verdict.accepted ? '✅ الحكم: مقبول' : '↩️ الحكم: يحتاج تعديلاً'}${r.verdict.summaryAr ? `: ${short(r.verdict.summaryAr, 400)}` : ''}` : '';
+      const shown = r.verdict ? stripVerdictJson(r.text) : r.text;
+      const pushLine = push ? (push.pushed ? ` ورُفع إلى ${saved.branch}` : ` (${short(push.noteAr, 200)})`) : '';
       say(
         ctx,
         saved,
-        `${label} · «${saved.title}»\n${short(r.text, 1500)}${verdictLine}${files.length ? `\n📁 تغيّر ${files.length} ملفاً (إيداع محلي في ${saved.branch})` : ''}${denials.length ? `\n🛡️ مُنع: ${denials.slice(0, 5).join('؛ ')}` : ''}`
+        `${label} · «${saved.title}»\n${short(shown, 1500)}${verdictLine}${files.length ? `\n📁 تغيّر ${files.length} ملفاً: أُودع${pushLine}` : ''}${denials.length ? `\n🛡️ مُنع: ${denials.slice(0, 5).join('؛ ')}` : ''}`
       );
     } catch (err) {
       const re = err instanceof RunnerError ? err : new RunnerError('failed', err instanceof Error ? err.message.split('\n')[0] : String(err));
@@ -311,7 +418,8 @@ async function loop(id: string, ctx: RunContext, ac: AbortController): Promise<v
         continue;
       }
       const note = `⏸️ ${label} ${halted ? 'متوقفة' : 'تعثّرت'}: ${re.message} «▶️ أكمل» يعيدها.`;
-      const saved = finish({ status: halted ? 'stopped' : 'failed', errorAr: re.message }, { status: 'stopped', waiting: null, statusNoteAr: note });
+      const stopped = finish({ status: halted ? 'stopped' : 'failed', errorAr: re.message }, { status: 'stopped', waiting: null, statusNoteAr: note });
+      const saved = stopped ? (refreshHandoff(ctx, id, pushNow(ctx, stopped)) ?? stopped) : null;
       if (saved) {
         say(ctx, saved, `«${saved.title}»: ${note}`);
         emit('workflow.stopped', saved, ctx, note, `stop:${step.id}`);
@@ -331,8 +439,8 @@ export function startTask(ctx: RunContext, id: string, dirtyAction: DirtyAction 
   const task = readBridge(ctx.bk, dir).tasks.get(id);
   if (!task) throw new Error('المهمة غير موجودة.');
   if (running.has(id)) throw new Error('المهمة تعمل الآن.');
-  if (task.status !== 'ready' && task.status !== 'stopped') throw new Error(task.status === 'waiting' ? 'المهمة تنتظر قرارك: اعتمد أو أعد.' : 'المهمة منتهية.');
-  if (task.runDevice.id !== ctx.device.id) throw new Error(`تُنفَّذ هذه المهمة على «${task.runDevice.name}». التشغيل على جهاز آخر يأتي في 5.8.0.`);
+  if (task.runDevice.id !== ctx.device.id) throw new Error(`تُنفَّذ هذه المهمة على «${task.runDevice.name}». «▶️ أكمل من هنا» ينقلها إلى هذا الجهاز.`);
+  if (task.status !== 'ready' && task.status !== 'stopped') throw new Error(task.status === 'waiting' ? 'المهمة تنتظر قرارك: اعتمد أو أعد.' : task.status === 'running' ? 'المهمة تعمل الآن.' : 'المهمة منتهية.');
   if (!task.branch) throw new Error('المهمة بلا فرع على هذا الجهاز.');
   const st = gitState(ctx.projectPath);
   if (!st.isRepo) throw new Error(st.problemAr ?? 'المشروع ليس مستودع Git.');
@@ -365,13 +473,23 @@ export function decideStep(ctx: RunContext, id: string, stepId: string, kind: 'a
   const at = (ctx.now?.() ?? new Date()).toISOString();
   const note = String(noteAr ?? '').trim().slice(0, 4000);
   const final = kind === 'approve' && task.waiting.kind === 'final';
-  const saved = update(ctx, id, (t) => ({
-    ...t,
-    status: final ? 'done' : 'ready',
-    waiting: null,
-    statusNoteAr: final ? `✅ اعتمدها القائد. الفرع ${t.branch} جاهز، والدمج في الفرع الرئيسي بضغطة يأتي في 5.7.0.` : kind === 'approve' ? '✅ اعتمدها القائد، ويكمل مدير العمل.' : '↩️ أعادها القائد بملاحظة.',
-    steps: t.steps.map((s) => (s.id === stepId ? { ...s, decision: { kind, noteAr: note, at } } : s)),
-  }));
+  const elsewhere = task.runDevice.id !== ctx.device.id;
+  const saved = update(ctx, id, (t) => {
+    const d: TaskRecord = {
+      ...t,
+      status: final ? 'done' : 'ready',
+      waiting: null,
+      statusNoteAr: final
+        ? `✅ اعتمدها القائد. الفرع ${t.branch} جاهز: «🔀 ادمج في ${t.baseBranch || 'الرئيسي'}» حين تريد.`
+        : elsewhere
+          ? `${kind === 'approve' ? '✅ اعتمدها القائد' : '↩️ أعادها القائد بملاحظة'}. تكمل على «${t.runDevice.name}» بـ«▶️ أكمل» هناك، أو «▶️ أكمل من هنا» على هذا الجهاز.`
+          : kind === 'approve'
+            ? '✅ اعتمدها القائد، ويكمل مدير العمل.'
+            : '↩️ أعادها القائد بملاحظة.',
+      steps: t.steps.map((s) => (s.id === stepId ? { ...s, decision: { kind, noteAr: note, at } } : s)),
+    };
+    return { ...d, handoff: buildHandoff(d, null, ctx.device.name, at) };
+  });
   if (!saved) throw new Error('تعذّر حفظ القرار.');
   say(ctx, saved, final ? `✅ اعتمد القائد «${saved.title}». ${saved.statusNoteAr}` : `${kind === 'approve' ? '✅ اعتمد' : '↩️ أعاد'} القائد خطوة في «${saved.title}»${note ? `: ${note}` : ''}.`);
   if (final) {
@@ -379,6 +497,72 @@ export function decideStep(ctx: RunContext, id: string, stepId: string, kind: 'a
     return saved;
   }
   if (saved.runDevice.id === ctx.device.id) return startTask(ctx, id);
+  return saved;
+}
+
+/** مهمة «تعمل» على جهاز آخر بلا تحديث منذ أكثر من مهلة الخطوة: انقطع ذلك الجهاز على الأرجح */
+const STALE_RUNNING_MS = STEP_TIMEOUT_MS + 5 * 60 * 1000;
+
+/**
+ * Hint بالعربي: 5.7.0: «▶️ أكمل من هنا»: تنقل المهمة إلى هذا الجهاز: تجلب فرعها المرفوع، وتجعل هذا الجهاز جهاز التنفيذ،
+ *               ثم تكمل من حيث توقفت (أو تبقى تنتظر قرارك إن كانت تنتظره). ترفض مهمة تعمل الآن على جهاز آخر،
+ *               وفرعاً لم يُرفع (العمل الأخير على الجهاز الآخر وحده).
+ */
+export function continueHere(ctx: RunContext, id: string, dirtyAction: DirtyAction | null = null): TaskRecord {
+  const dir = ctx.dir ?? resolveBridgeDir();
+  const task = readBridge(ctx.bk, dir).tasks.get(id);
+  if (!task) throw new Error('المهمة غير موجودة.');
+  if (task.status === 'done' || task.status === 'cancelled') throw new Error('المهمة منتهية.');
+  if (task.runDevice.id === ctx.device.id) {
+    if (task.status === 'waiting') return task;
+    return startTask(ctx, id, dirtyAction);
+  }
+  if (running.has(id)) throw new Error('المهمة تعمل الآن على هذا الجهاز.');
+  const age = (ctx.now?.() ?? new Date()).getTime() - Date.parse(task.updatedAt);
+  if (task.status === 'running' && age < STALE_RUNNING_MS) throw new Error(`المهمة تعمل الآن على «${task.runDevice.name}». أوقفها هناك أولاً، ثم «▶️ أكمل من هنا».`);
+  if (!task.branch) throw new Error('المهمة بلا فرع بعد.');
+  if (task.steps.length && !task.handoff?.pushed) throw new Error(`آخر عمل في «${task.runDevice.name}» لم يُرفع${task.handoff?.remoteNoteAr ? ` (${task.handoff.remoteNoteAr})` : ''}. أكمل هناك، أو ارفع الفرع ${task.branch} أولاً.`);
+  const st = gitState(ctx.projectPath);
+  if (!st.isRepo) throw new Error(st.problemAr ?? 'المشروع ليس مستودع Git على هذا الجهاز.');
+  if (st.dirtyCount) {
+    if (!dirtyAction) throw new DirtyRepoError(st);
+    resolveDirty(ctx.projectPath, dirtyAction, task.title);
+  }
+  const head = fetchTaskBranch(ctx.projectPath, task.branch);
+  const at = (ctx.now?.() ?? new Date()).toISOString();
+  const from = task.runDevice.name;
+  const moved = update(ctx, id, (t) => {
+    const m: TaskRecord = {
+      ...t,
+      runDevice: { id: ctx.device.id, name: ctx.device.name },
+      status: t.status === 'waiting' ? 'waiting' : 'ready',
+      statusNoteAr: t.status === 'waiting' ? t.statusNoteAr : `📲 انتقلت من «${from}» إلى «${ctx.device.name}».`,
+      steps: t.steps.map((s) => (s.status === 'running' ? { ...s, status: 'stopped', errorAr: `انقطعت على «${from}»`, endedAt: at } : s)),
+    };
+    return { ...m, handoff: buildHandoff(m, { pushed: true, commit: head, noteAr: '' }, ctx.device.name, at) };
+  });
+  if (!moved) throw new Error('تعذّر نقل المهمة.');
+  say(ctx, moved, `📲 «${moved.title}» انتقلت من «${from}» إلى «${ctx.device.name}» (الفرع ${moved.branch} عند ${head.slice(0, 10)}).`);
+  if (moved.status === 'waiting') return moved;
+  return startTask(ctx, id, null);
+}
+
+/**
+ * Hint بالعربي: 5.7.0: «🔀 ادمج في الرئيسي» بعد الاعتماد النهائي، بضغطة القائد وحدها: دمج فرع المهمة في الفرع الأساس ورفعه.
+ */
+export function mergeTask(ctx: RunContext, id: string): TaskRecord {
+  const dir = ctx.dir ?? resolveBridgeDir();
+  const task = readBridge(ctx.bk, dir).tasks.get(id);
+  if (!task) throw new Error('المهمة غير موجودة.');
+  if (task.status !== 'done') throw new Error('الدمج بعد اعتمادك النهائي وحده.');
+  if (task.merged) throw new Error(`دُمجت من قبل (${task.merged.commit.slice(0, 10)}).`);
+  if (!task.branch || !task.baseBranch) throw new Error('لا فرع أساس معروف لهذه المهمة.');
+  const r = mergeTaskBranch(ctx.projectPath, task.baseBranch, task.branch, task.title);
+  const at = (ctx.now?.() ?? new Date()).toISOString();
+  const merged = { at, commit: r.commit, pushed: r.pushed, device: ctx.device.name, noteAr: r.noteAr.slice(0, 600) };
+  const withMerge: TaskRecord = { ...task, merged, statusNoteAr: `🔀 دُمجت في «${task.baseBranch}»${r.pushed ? ' ورُفع' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`.slice(0, 4000) };
+  const saved = writeBridgeRecord(ctx.bk, 'task', { ...withMerge, handoff: buildHandoff(withMerge, null, ctx.device.name, at), updatedAt: at }, dir);
+  say(ctx, saved, `🔀 «${saved.title}» دُمجت في «${saved.baseBranch}» (${r.commit.slice(0, 10)})${r.pushed ? ' ورُفعت' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`);
   return saved;
 }
 
@@ -390,12 +574,14 @@ export async function stopTask(ctx: RunContext, id: string): Promise<TaskRecord 
   if (r) {
     r.ac.abort();
     await r.done;
-    return update(ctx, id, (t) => ({ ...t, status: 'stopped', statusNoteAr: t.statusNoteAr.includes('متوقفة') ? t.statusNoteAr.replace(/أُوقف التشغيل\./, 'أوقفها القائد.') : '⏸️ أوقفها القائد.' }));
+    update(ctx, id, (t) => ({ ...t, status: 'stopped', statusNoteAr: t.statusNoteAr.includes('متوقفة') ? t.statusNoteAr.replace(/أُوقف التشغيل\./, 'أوقفها القائد.') : '⏸️ أوقفها القائد.' }));
+    return refreshHandoff(ctx, id, null);
   }
-  return update(ctx, id, (t) => {
+  const stopped = update(ctx, id, (t) => {
     if (t.status !== 'waiting' && t.status !== 'running') throw new Error('المهمة لا تعمل الآن.');
     return { ...t, status: 'stopped', waiting: null, statusNoteAr: '⏸️ أوقفها القائد. «▶️ أكمل» يعيدها حيث كانت.' };
   });
+  return stopped ? refreshHandoff(ctx, id, null) : null;
 }
 
 /**

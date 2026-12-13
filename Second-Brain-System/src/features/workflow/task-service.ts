@@ -121,6 +121,7 @@ export function createTask(bk: Buffer, input: NewTaskInput, dir: string = resolv
       steps: [],
       waiting: null,
       handoff: null,
+      merged: null,
       createdOn: input.thisDevice.name,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),

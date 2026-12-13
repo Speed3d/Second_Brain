@@ -31,7 +31,7 @@ import { draftAlert, RULES } from '../src/features/automation/rules-engine.ts';
 import { startSecondBrainDesktopServer } from '../src/features/dashboard-app/desktop-server.ts';
 import { resetSessionStateForTests } from '../src/features/dashboard-app/session-manager.ts';
 import { listRoomPosts } from '../src/features/project-room/room-service.ts';
-import { MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
+import { compareSemver, MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
 import { gitState } from '../src/features/workflow/git-ops.ts';
 import { buildAgyStepArgs, buildAgyStepSettings, buildClaudeStepArgs, buildClaudeStepEnv, parseVerdict, RunnerError, runStep, type RunInput, type RunResult } from '../src/features/workflow/runners.ts';
 import { buildStepPrompt, decideNext, DENIED_RETRY_NOTE_AR, decideStep, recoverStaleTasks, startTask, stopTask, waitForTask, type RunContext } from '../src/features/workflow/task-runner.ts';
@@ -237,7 +237,7 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
     decideStep(ctx, t1.id, t.waiting!.stepId, 'approve');
     t = get(t1.id);
     assert.equal(t.status, 'done');
-    assert.match(t.statusNoteAr, /5\.7\.0/);
+    assert.match(t.statusNoteAr, /«🔀 ادمج في main»/, '5.7.0: الدمج بضغطة بعد الاعتماد النهائي');
     assert.ok(events.some((e) => e.type === 'workflow.done' && e.taskId === t1.id));
     assert.throws(() => decideStep(ctx, t1.id, t.steps[6].id, 'approve'), /لا قرار/);
     passedChecks.push('اختبار التسلسل الكامل (الخطة ثم انتظار اعتمادك ولا تنفيذ قبله، والتنفيذ بإيداع محلي في فرع المهمة، ورفض المراجع يعيد إلى المنفّذ بأسبابه مرة ثم يسألك، والتدقيق بالاثنين، والاعتماد النهائي، والرئيسي لا يُمسّ، والغرفة والتنبيهات، والنص: القاعدة والخطة والفرق داخل الوسوم وحذف الأسرار) بنجاح.');
@@ -410,7 +410,7 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
     passedChecks.push('اختبار المسارات (الشارة بلا جلسة 401، والمهمة تتفرّع من الرئيسي ولو كنت على فرع مهمة، والبدء بمحاكي Claude حتى انتظار الخطة، والشارة ✋، والقرار غير الصالح مرفوض، والاعتماد يكمل إلى التنفيذ وإيداعه و«عرض الفرق»، والإيقاف والإلغاء، والرئيسي لم يُمسّ) بنجاح.');
 
     // ===================== 7. المزامنة والواجهة =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '5.6.0', 'الحد الأدنى 5.6.0: حقل الانتظار والخطوات يُسقطهما كود 5.5.x');
+    assert.ok(compareSemver(MIN_SYNC_APP_VERSION, '5.6.0') >= 0, 'الحد الأدنى 5.6.0 على الأقل: حقل الانتظار والخطوات يُسقطهما كود 5.5.x (ISS-072)');
     assert.deepEqual(validateTask({ ...get(t1.id), steps: [{ id: 'bad' }, ...get(t1.id).steps] }).steps.length, get(t1.id).steps.length, 'الخطوة غير الصالحة تُسقط وحدها');
     const pub = path.join(getSystemRootDir(), 'src', 'features', 'dashboard-app', 'public');
     const roomJs = fs.readFileSync(path.join(pub, 'room-view.js'), 'utf-8');

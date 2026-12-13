@@ -8,6 +8,8 @@
  *                 (إيداع محلي في فرعه الحالي، بلا رفع)، أو «احفظها جانباً» (git stash -u)، أو «إلغاء». ولا شيء دون اختياره.
  *               - فرع المهمة sb/<الاسم> من الفرع الحالي (القرار 2). والفرع الرئيسي لا يُمسّ هنا أبداً.
  *               الأوامر بـ execFile بمعاملات (لا صدفة shell)، داخل مجلد المشروع، وبهوية Git الخاصة بالقائد.
+ *               5.7.0: الرفع إلى فرع المهمة وحده (بلا سؤال عن كلمة مرور: GIT_TERMINAL_PROMPT=0)، وجلبه على جهاز آخر
+ *               («▶️ أكمل من هنا»)، والدمج في الفرع الرئيسي ورفعه بضغطة القائد وحدها.
  * ============================================================================
  */
 
@@ -28,8 +30,20 @@ export interface GitState {
 }
 
 function git(cwd: string, args: string[], timeoutMs = 20000): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf-8', timeout: timeoutMs, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  // 5.7.0: لا سؤال تفاعلي أبداً (كلمة مرور أو محرّر): يفشل الأمر بسبب واضح بدل أن يعلّق
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GCM_INTERACTIVE: 'never' };
+  return execFileSync('git', args, { cwd, encoding: 'utf-8', timeout: timeoutMs, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
 }
+
+/** أول سطر مفهوم من خطأ git */
+function gitError(err: unknown): string {
+  const e = err as { stderr?: string; message?: string };
+  const text = String(e?.stderr || e?.message || err);
+  return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^hint:/i.test(l))[0]?.slice(0, 300) ?? 'خطأ غير معروف';
+}
+
+const TASK_BRANCH = /^sb\/[a-z0-9][a-z0-9-]{0,60}$/;
+const ANY_BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
 
 /**
  * Hint بالعربي: أسماء الملفات من git status --porcelain. لا يُقصّ أول السطر (ISS-074): « M ملف» تبدأ بمسافة
@@ -157,7 +171,7 @@ export function createTaskBranch(projectPath: string, branch: string): { baseBra
  * Hint بالعربي: الانتقال إلى فرع المهمة قبل التشغيل. يرفض إن كانت تغييرات غير مودَعة على فرع آخر.
  */
 export function switchToTaskBranch(projectPath: string, branch: string): void {
-  if (!/^sb\/[a-z0-9][a-z0-9-]{0,60}$/.test(branch)) throw new Error('اسم فرع المهمة غير صالح.');
+  if (!TASK_BRANCH.test(branch)) throw new Error('اسم فرع المهمة غير صالح.');
   const st = gitState(projectPath);
   if (!st.isRepo) throw new Error(st.problemAr ?? 'المشروع ليس مستودع Git.');
   if (st.branch === branch) return;
@@ -172,7 +186,7 @@ export function changedFiles(projectPath: string): string[] {
 }
 
 /**
- * Hint بالعربي: إيداع محلي لكل التغييرات في فرع المهمة (بلا رفع: الرفع في 5.7.0). المخرجات: المعرّف والملفات، أو null بلا تغييرات.
+ * Hint بالعربي: إيداع محلي لكل التغييرات في فرع المهمة (والرفع بعده بـ pushTaskBranch، 5.7.0). المخرجات: المعرّف والملفات، أو null بلا تغييرات.
  *               لا يودِع إلا وهو على فرع مهمة sb/…: الفرع الرئيسي لا يُمسّ.
  */
 export function commitTaskStep(projectPath: string, message: string): { sha: string; files: string[] } | null {
@@ -201,4 +215,144 @@ export function branchDiff(projectPath: string, base: string, branch: string, ma
   if (!/^[A-Za-z0-9._/-]{1,200}$/.test(base) || !/^sb\/[a-z0-9][a-z0-9-]{0,60}$/.test(branch)) throw new Error('فرع غير صالح.');
   const out = git(projectPath, ['diff', '--stat', '--patch', '--no-color', `${base}...${branch}`], 30000);
   return out.length > maxChars ? `${out.slice(0, maxChars)}\n… (قُصّ الفرق: ${out.length} حرفاً)` : out;
+}
+
+// ===================== 5.7.0: الرفع والجلب والدمج =====================
+
+/** معرّف آخر إيداع في فرع (أو '') */
+export function headOf(projectPath: string, ref = 'HEAD'): string {
+  try {
+    return git(projectPath, ['rev-parse', '--verify', '--quiet', ref]);
+  } catch {
+    return '';
+  }
+}
+
+function hasOrigin(projectPath: string): boolean {
+  try {
+    return git(projectPath, ['remote']).split(/\r?\n/).includes('origin');
+  } catch {
+    return false;
+  }
+}
+
+/** نتيجة الرفع: رُفع أم لا، وسبب مفهوم */
+export interface PushResult {
+  pushed: boolean;
+  commit: string;
+  noteAr: string;
+}
+
+/**
+ * Hint بالعربي: رفع فرع المهمة إلى origin (فرع المهمة وحده). لا يرمي: الفشل سبب مفهوم يظهر في «أين وصلنا»،
+ *               والعمل يبقى مودَعاً محلياً.
+ */
+export function pushTaskBranch(projectPath: string, branch: string): PushResult {
+  if (!TASK_BRANCH.test(branch)) return { pushed: false, commit: '', noteAr: 'اسم فرع المهمة غير صالح.' };
+  const commit = headOf(projectPath, `refs/heads/${branch}`);
+  if (!hasOrigin(projectPath)) return { pushed: false, commit, noteAr: 'لا مستودع بعيد (origin) لهذا المشروع: العمل مودَع على هذا الجهاز وحده، فلا يُكمل من جهاز آخر.' };
+  try {
+    git(projectPath, ['push', '--quiet', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], 90000);
+    return { pushed: true, commit, noteAr: '' };
+  } catch (err) {
+    return { pushed: false, commit, noteAr: `تعذّر الرفع: ${gitError(err)}. العمل مودَع على هذا الجهاز، ويُرفع في الخطوة التالية.` };
+  }
+}
+
+/**
+ * Hint بالعربي: «▶️ أكمل من هنا»: جلب فرع المهمة من origin، والانتقال إليه على هذا الجهاز (تقديم سريع فقط).
+ *               يرفض إن كانت تغييرات غير مودَعة، أو كان الفرع المحلي قد افترق عن المرفوع. المخرجات: آخر إيداع.
+ */
+export function fetchTaskBranch(projectPath: string, branch: string): string {
+  if (!TASK_BRANCH.test(branch)) throw new Error('اسم فرع المهمة غير صالح.');
+  const st = gitState(projectPath);
+  if (!st.isRepo) throw new Error(st.problemAr ?? 'المشروع ليس مستودع Git.');
+  if (st.dirtyCount) throw new Error(`في المشروع ${st.dirtyCount} تغييراً غير مودَع على الفرع «${st.branch}».`);
+  if (!hasOrigin(projectPath)) throw new Error('لا مستودع بعيد (origin) لهذا المشروع على هذا الجهاز.');
+  try {
+    git(projectPath, ['fetch', '--quiet', 'origin', `refs/heads/${branch}:refs/remotes/origin/${branch}`], 90000);
+  } catch (err) {
+    throw new Error(`تعذّر جلب الفرع ${branch}: ${gitError(err)}`);
+  }
+  if (hasBranch(projectPath, branch)) {
+    git(projectPath, ['switch', '--quiet', branch]);
+    try {
+      git(projectPath, ['merge', '--ff-only', '--quiet', `origin/${branch}`]);
+    } catch {
+      throw new Error(`الفرع ${branch} على هذا الجهاز افترق عن المرفوع. أكمل على الجهاز الآخر، أو احذف الفرع المحلي.`);
+    }
+  } else {
+    git(projectPath, ['switch', '--quiet', '-c', branch, '--track', `origin/${branch}`]);
+  }
+  return headOf(projectPath);
+}
+
+/** نتيجة الدمج في الفرع الرئيسي */
+export interface MergeResult {
+  commit: string;
+  pushed: boolean;
+  noteAr: string;
+}
+
+/**
+ * Hint بالعربي: دمج فرع المهمة في الفرع الرئيسي (--no-ff) ثم رفعه، بضغطة القائد وحدها بعد الاعتماد النهائي.
+ *               يحدّث الرئيسي من origin أولاً (تقديم سريع)، ويستعمل الفرع المرفوع إن لم يكن محلياً. وعند التعارض يُلغى الدمج
+ *               كاملاً (لا يبقى المستودع في منتصفه) ويُشرح السبب.
+ */
+export function mergeTaskBranch(projectPath: string, base: string, branch: string, title: string): MergeResult {
+  if (!TASK_BRANCH.test(branch) || !ANY_BRANCH.test(base) || /^sb\//.test(base)) throw new Error('فرع غير صالح للدمج.');
+  const st = gitState(projectPath);
+  if (!st.isRepo) throw new Error(st.problemAr ?? 'المشروع ليس مستودع Git.');
+  if (st.dirtyCount) throw new Error(`في المشروع ${st.dirtyCount} تغييراً غير مودَع على الفرع «${st.branch}»: أودِعها أو احفظها جانباً أولاً.`);
+  const remote = hasOrigin(projectPath);
+  if (remote) {
+    try {
+      git(projectPath, ['fetch', '--quiet', 'origin'], 90000);
+    } catch (err) {
+      throw new Error(`تعذّر جلب آخر التحديثات: ${gitError(err)}`);
+    }
+  }
+  if (!hasBranch(projectPath, base)) {
+    if (remote && headOf(projectPath, `refs/remotes/origin/${base}`)) git(projectPath, ['branch', '--quiet', '--track', base, `origin/${base}`]);
+    else throw new Error(`الفرع الرئيسي «${base}» غير موجود.`);
+  }
+  const source = hasBranch(projectPath, branch) ? branch : remote && headOf(projectPath, `refs/remotes/origin/${branch}`) ? `origin/${branch}` : '';
+  if (!source) throw new Error(`فرع المهمة ${branch} غير موجود هنا ولا على المستودع البعيد.`);
+  // فرع المهمة المحلي متأخر عن المرفوع؟ يُدمج المرفوع (الأحدث)
+  const mergeRef = source === branch && remote && headOf(projectPath, `refs/remotes/origin/${branch}`) && headOf(projectPath, `refs/remotes/origin/${branch}`) !== headOf(projectPath, `refs/heads/${branch}`)
+    ? (() => {
+        try {
+          git(projectPath, ['merge-base', '--is-ancestor', branch, `origin/${branch}`]);
+          return `origin/${branch}`;
+        } catch {
+          return branch;
+        }
+      })()
+    : source;
+  git(projectPath, ['switch', '--quiet', base]);
+  if (remote && headOf(projectPath, `refs/remotes/origin/${base}`)) {
+    try {
+      git(projectPath, ['merge', '--ff-only', '--quiet', `origin/${base}`]);
+    } catch {
+      throw new Error(`الفرع الرئيسي «${base}» على هذا الجهاز افترق عن المرفوع: وحّدهما أولاً.`);
+    }
+  }
+  try {
+    git(projectPath, ['merge', '--no-ff', '--quiet', '-m', `Second Brain: دمج «${title.slice(0, 120)}» (${branch})`, mergeRef], 60000);
+  } catch (err) {
+    try {
+      git(projectPath, ['merge', '--abort']);
+    } catch {
+      // لا دمج جارٍ
+    }
+    throw new Error(`تعارض عند الدمج في «${base}»: ${gitError(err)}. أُلغي الدمج كاملاً، والمستودع كما كان. حلّه يدوياً أو أعد المهمة.`);
+  }
+  const commit = headOf(projectPath);
+  if (!remote) return { commit, pushed: false, noteAr: 'دُمج محلياً (لا مستودع بعيد).' };
+  try {
+    git(projectPath, ['push', '--quiet', 'origin', `refs/heads/${base}:refs/heads/${base}`], 90000);
+    return { commit, pushed: true, noteAr: '' };
+  } catch (err) {
+    return { commit, pushed: false, noteAr: `دُمج محلياً، وتعذّر رفع «${base}»: ${gitError(err)}. ارفعه بنفسك (git push).` };
+  }
 }

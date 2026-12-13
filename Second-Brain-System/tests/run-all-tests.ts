@@ -73,6 +73,7 @@ import { runTaskTeamTests } from './58-task-team.test.ts';
 import { runWorkflowManagerTests } from './59-workflow-manager.test.ts';
 import { runDeviceJoinTests } from './60-device-join.test.ts';
 import { runSyncAfterJoinTests } from './61-sync-after-join.test.ts';
+import { runHandoffContinuityTests } from './62-handoff-continuity.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -388,6 +389,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '61. اختبارات المزامنة بعد ربط جهاز جديد (اللحاق قبل النشر، والدمج التلقائي للتنبيه والمصادقة الثنائية، وحماية الأرشيف الأكمل، وكشف الهوية المنسوخة، والحسم الجماعي، وتنظيف المخلّفات)',
       file: 'tests/61-sync-after-join.test.ts',
       runner: runSyncAfterJoinTests,
+    },
+    {
+      name: '62. اختبارات «أين وصلنا» والاستمرارية (الرفع بعد كل خطوة إلى مستودع بعيد وهمي، والخلاصة، و«▶️ أكمل من هنا» على نسخة ثانية حتى النهاية، و«🔀 ادمج في الرئيسي» والتعارض، والحمايات)',
+      file: 'tests/62-handoff-continuity.test.ts',
+      runner: runHandoffContinuityTests,
     },
   ];
 

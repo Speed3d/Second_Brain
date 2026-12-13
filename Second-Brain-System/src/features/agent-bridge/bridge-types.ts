@@ -466,6 +466,23 @@ export function validateStep(v: unknown): StepRecord {
 }
 
 /** المهمة. الخطوات و«أين وصلنا» يكتبها مدير العمل (5.6.0 – 5.7.0) */
+/** «🧭 أين وصلنا» (5.7.0) */
+export interface TaskHandoff {
+  /** الخلاصة كاملة بالعربية (يقرؤها القائد في الغرفة، وكل دور قبل أن يبدأ) */
+  summaryAr: string;
+  at: string;
+  percent: number;
+  /** هل الفرع مرفوع حتى آخر إيداع (فيكمل منه جهاز آخر) */
+  pushed: boolean;
+  pushedAt: string;
+  commit: string;
+  device: string;
+  lastWorkAr: string;
+  nextAr: string;
+  files: string[];
+  remoteNoteAr: string;
+}
+
 export interface TaskRecord {
   id: string;
   projectId: string;
@@ -486,7 +503,10 @@ export interface TaskRecord {
   steps: StepRecord[];
   /** 5.6.0: ما تنتظره المهمة من القائد (الخطة، أو خطوة، أو الاعتماد النهائي، أو قرار بعد رفض المراجع) */
   waiting: { kind: (typeof WAIT_KINDS)[number]; stepId: string } | null;
-  handoff: { summaryAr: string; at: string } | null;
+  /** 5.7.0: «🧭 أين وصلنا»: تُكتب بعد كل خطوة وكل قرار، فيكمل أي جهاز وأي وكيل من حيث توقف العمل */
+  handoff: TaskHandoff | null;
+  /** 5.7.0: الدمج في الفرع الرئيسي (بضغطة القائد بعد الاعتماد النهائي) */
+  merged: { at: string; commit: string; pushed: boolean; device: string; noteAr: string } | null;
   createdOn: string;
   createdAt: string;
   updatedAt: string;
@@ -545,7 +565,32 @@ export function validateTask(v: unknown): TaskRecord {
         })
       : [],
     waiting: o.waiting && typeof o.waiting === 'object' ? { kind: oneOf((o.waiting as Record<string, unknown>).kind, WAIT_KINDS, 'الانتظار'), stepId: text((o.waiting as Record<string, unknown>).stepId, 'خطوة الانتظار', 20, true) } : null,
-    handoff: h ? { summaryAr: text(h.summaryAr, 'أين وصلنا', LIMITS.body), at: iso(h.at, 'وقت الخلاصة') } : null,
+    handoff: h
+      ? {
+          summaryAr: text(h.summaryAr, 'أين وصلنا', LIMITS.body),
+          at: iso(h.at, 'وقت الخلاصة'),
+          percent: Number.isFinite(h.percent) ? Math.max(0, Math.min(100, Math.round(Number(h.percent)))) : 0,
+          pushed: h.pushed === true,
+          pushedAt: typeof h.pushedAt === 'string' && h.pushedAt ? iso(h.pushedAt, 'وقت الرفع') : '',
+          commit: typeof h.commit === 'string' && /^[a-f0-9]{0,64}$/.test(h.commit) ? h.commit : '',
+          device: text(h.device ?? '', 'جهاز الخلاصة', LIMITS.device),
+          lastWorkAr: text(h.lastWorkAr ?? '', 'آخر عمل', LIMITS.note),
+          nextAr: text(h.nextAr ?? '', 'التالي', LIMITS.note),
+          files: Array.isArray(h.files) ? h.files.filter((f): f is string => typeof f === 'string').map((f) => f.slice(0, 300)).slice(0, 100) : [],
+          remoteNoteAr: text(h.remoteNoteAr ?? '', 'ملاحظة الرفع', LIMITS.note),
+        }
+      : null,
+    merged: (() => {
+      if (!o.merged || typeof o.merged !== 'object') return null;
+      const m = o.merged as Record<string, unknown>;
+      return {
+        at: iso(m.at, 'وقت الدمج'),
+        commit: typeof m.commit === 'string' && /^[a-f0-9]{0,64}$/.test(m.commit) ? m.commit : '',
+        pushed: m.pushed === true,
+        device: text(m.device ?? '', 'جهاز الدمج', LIMITS.device),
+        noteAr: text(m.noteAr ?? '', 'ملاحظة الدمج', LIMITS.note),
+      };
+    })(),
     createdOn: text(o.createdOn, 'الجهاز المنشئ', LIMITS.device),
     createdAt: iso(o.createdAt, 'الإنشاء'),
     updatedAt: iso(o.updatedAt, 'التحديث'),

@@ -34,7 +34,7 @@ import { readTrust } from '../../devices/device-service.ts';
 import { buildSyncContext, readDeviceInfo } from '../../sync/sync-context.ts';
 import { gitState } from '../../workflow/git-ops.ts';
 import { cancelTask, createTask, DirtyRepoError, engineLabelAr, listTasks, rolesLineAr, saveTeam, teamOf } from '../../workflow/task-service.ts';
-import { decideStep, isTaskRunning, recoverStaleTasks, startTask, stopTask, type RunContext } from '../../workflow/task-runner.ts';
+import { continueHere, decideStep, isTaskRunning, mergeTask, recoverStaleTasks, startTask, stopTask, stripVerdictJson, type RunContext } from '../../workflow/task-runner.ts';
 import { ROLE_LABELS_AR } from '../../workflow/runners.ts';
 import { commitDiff } from '../../workflow/git-ops.ts';
 import { listModelSources } from '../../assistant/model-sources.ts';
@@ -51,7 +51,31 @@ function taskView(t: TaskRecord) {
     statusAr: TASK_STATUS_LABELS_AR[t.status],
     rolesAr: rolesLineAr(t.roles),
     running: isTaskRunning(t.id),
-    steps: t.steps.map((s) => ({ ...s, roleAr: ROLE_LABELS_AR[s.role], engineAr: engineLabelAr(s.engine) })),
+    // 5.7.0: نص المراجع بلا سطر الحكم الخام (الحكم يُعرض سطراً مفهوماً)
+    steps: t.steps.map((s) => ({ ...s, text: s.verdict ? stripVerdictJson(s.text) : s.text, roleAr: ROLE_LABELS_AR[s.role], engineAr: engineLabelAr(s.engine) })),
+  };
+}
+
+/** 5.7.0: «🧭 أين وصلنا» للغرفة: أحدث مهمة لها خلاصة (العاملة أو المنتظرة أولاً)، مع ما يُتاح من أزرار هنا */
+function roomHandoff(tasks: TaskRecord[], deviceId: string) {
+  const live = tasks.filter((t) => t.handoff && t.status !== 'cancelled');
+  const active = live.filter((t) => t.status !== 'done' || !t.merged);
+  const pick = [...(active.length ? active : live)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  if (!pick || !pick.handoff) return null;
+  const here = pick.runDevice.id === deviceId;
+  return {
+    ...pick.handoff,
+    taskId: pick.id,
+    title: pick.title,
+    status: pick.status,
+    statusAr: TASK_STATUS_LABELS_AR[pick.status],
+    branch: pick.branch,
+    baseBranch: pick.baseBranch,
+    runDevice: pick.runDevice.name,
+    here,
+    canContinueHere: !here && pick.status !== 'done' && pick.status !== 'running' && (pick.handoff.pushed || !pick.steps.length),
+    canMerge: pick.status === 'done' && !pick.merged,
+    merged: pick.merged,
   };
 }
 
@@ -125,8 +149,8 @@ export function getRoomRoutes(): RouteDefinition[] {
             runCommands: details.report.runCommands,
             scannedAt: details.report.scannedAt,
           },
-          // «🧭 أين وصلنا» تُكتب بعد كل خطوة من مدير العمل (5.5.0 – 5.7.0)
-          handoff: null,
+          // «🧭 أين وصلنا» تُكتب بعد كل خطوة من مدير العمل (5.7.0)
+          handoff: roomHandoff(listTasks(data, project.id), thisDevice().id),
           posts: listRoomPosts(data, project.id, { limit: 60 }),
           // 5.4.1: قائمة @ في المحادثة
           agents: mentionableAgents(data),
@@ -135,7 +159,7 @@ export function getRoomRoutes(): RouteDefinition[] {
           worklog: details.changelog.slice(0, 15),
           archive: roomArchive(data, project.id),
           // 5.5.0: المهام وفريق المشروع
-          tasks: listTasks(data, project.id).slice(0, 30).map(taskView),
+          tasks: listTasks(data, project.id).slice(0, 30).map((t) => ({ ...taskView(t), here: t.runDevice.id === thisDevice().id })),
         });
       },
     },
@@ -321,6 +345,37 @@ export function getRoomRoutes(): RouteDefinition[] {
       },
     },
     {
+      // 5.7.0: «▶️ أكمل من هنا»: جلب الفرع ونقل المهمة إلى هذا الجهاز
+      method: 'POST',
+      path: '/api/room/task/continue',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const { task, project } = taskOf(session, readString(body, 'id', 20));
+        const dirtyAction = body.dirtyAction === 'commit' || body.dirtyAction === 'stash' ? body.dirtyAction : null;
+        try {
+          const t = continueHere(runContext(session, project, task), task.id, dirtyAction);
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: t.status === 'waiting' ? `📲 «${t.title}» على هذا الجهاز الآن، وتنتظر قرارك.` : `▶️ «${t.title}» تكمل على هذا الجهاز.` });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
+      // 5.7.0: «🔀 ادمج في الرئيسي» بعد الاعتماد النهائي
+      method: 'POST',
+      path: '/api/room/task/merge',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const { task, project } = taskOf(session, readString(body, 'id', 20));
+        try {
+          const t = mergeTask(runContext(session, project, task), task.id);
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: `🔀 دُمجت «${t.title}» في «${t.baseBranch}»${t.merged?.pushed ? ' ورُفعت' : ''}.${t.merged?.noteAr ? ` ${t.merged.noteAr}` : ''}` });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
       method: 'GET',
       path: '/api/room/task/diff',
       ...commander,
@@ -328,10 +383,11 @@ export function getRoomRoutes(): RouteDefinition[] {
         const { task, project } = taskOf(session, query.get('id') ?? '');
         const step = task.steps.find((s) => s.id === query.get('stepId'));
         if (!step || !step.commit) throw new HttpError(404, 'لا تغييرات مودَعة لهذه الخطوة.');
-        if (task.runDevice.id !== thisDevice().id) throw new HttpError(400, `الفرق في مستودع «${task.runDevice.name}». يُعرض هنا بعد الرفع (5.7.0).`);
         try {
           sendJson(res, 200, { diff: commitDiff(project.path, step.commit, 200000) });
         } catch (err) {
+          // 5.7.0: على جهاز آخر يظهر الفرق بعد جلب الفرع («▶️ أكمل من هنا»)
+          if (task.runDevice.id !== thisDevice().id) throw new HttpError(400, `الإيداع في مستودع «${task.runDevice.name}» ولم يُجلب هنا بعد: «▶️ أكمل من هنا» يجلبه.`);
           fail(err);
         }
       },
