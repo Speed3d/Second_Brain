@@ -34,7 +34,7 @@ import { listRoomPosts } from '../src/features/project-room/room-service.ts';
 import { MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
 import { gitState } from '../src/features/workflow/git-ops.ts';
 import { buildAgyStepArgs, buildAgyStepSettings, buildClaudeStepArgs, buildClaudeStepEnv, parseVerdict, RunnerError, runStep, type RunInput, type RunResult } from '../src/features/workflow/runners.ts';
-import { buildStepPrompt, decideNext, decideStep, recoverStaleTasks, startTask, stopTask, waitForTask, type RunContext } from '../src/features/workflow/task-runner.ts';
+import { buildStepPrompt, decideNext, DENIED_RETRY_NOTE_AR, decideStep, recoverStaleTasks, startTask, stopTask, waitForTask, type RunContext } from '../src/features/workflow/task-runner.ts';
 import { createTask, DEFAULT_ROLES, DirtyRepoError } from '../src/features/workflow/task-service.ts';
 import { postJson, rawRequest } from './06-security.test.ts';
 import { ensureTestVault } from './test-environment.ts';
@@ -165,7 +165,7 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
     const agyReview = await run('antigravity', 'review');
     assert.deepEqual([agyReview.verdict?.accepted, agyReview.text], [true, 'جيد\n• واضح'], 'الحكم المنظّم يُعرض ملخصاً لا JSON');
     process.env.FAKE_AGY_MODE = 'denied';
-    await assert.rejects(run('antigravity', 'execute'), /أوقف Antigravity الخطوة لأنه احتاج إذناً ممنوعاً \(write_file\)/);
+    await assert.rejects(run('antigravity', 'execute'), (e: unknown) => e instanceof RunnerError && e.kind === 'denied' && /طلب إذناً ممنوعاً: كتابة ملف خارج المشروع/.test(e.message), 'ISS-076: الإذن الممنوع بمعناه الصحيح');
     delete process.env.FAKE_AGY_MODE;
     const stopper = new AbortController();
     stopper.abort();
@@ -270,13 +270,14 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
 
     // ===================== 4. الإيقاف والاستئناف والأعطال والحمايات =====================
     git(repo, ['switch', '-q', 'main']);
-    let mode: 'hang' | 'limit' | 'fail' | 'ok' | 'reader-edit' = 'hang';
+    let mode: 'hang' | 'limit' | 'fail' | 'ok' | 'reader-edit' | 'denied' = 'hang';
     const flaky = async (input: RunInput): Promise<RunResult> => {
       if (mode === 'hang') {
         await new Promise<void>((resolve, reject) => input.signal.addEventListener('abort', () => reject(new RunnerError('aborted', 'أُوقف التشغيل.')), { once: true }));
       }
       if (mode === 'limit') throw new RunnerError('limit', 'تم بلوغ حد استخدام اشتراك Claude مؤقتاً');
       if (mode === 'fail') throw new Error('انفجار غير متوقع');
+      if (mode === 'denied') throw new RunnerError('denied', '🛡️ أوقف Antigravity الخطوة لأنه طلب إذناً ممنوعاً: قراءة ملف خارج المسموح (خارج المشروع، أو داخل مجلد .git). ورُفض الطلب.');
       if (mode === 'reader-edit') fs.writeFileSync(path.join(input.projectDir, 'sneaky.txt'), 'x');
       return { text: 'خطة', denials: [], verdict: null };
     };
@@ -300,11 +301,20 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
     startTask(ctx3, t3.id);
     await waitForTask(t3.id);
     assert.equal(get(t3.id).steps[2].status, 'failed', 'خطأ غير متوقع ← تعثّرت');
+    // ISS-076: الإذن الممنوع ← إعادة تلقائية مرة بملاحظة، ثم يتوقف ويسأل
+    mode = 'denied';
+    startTask(ctx3, t3.id);
+    await waitForTask(t3.id);
+    t = get(t3.id);
+    assert.deepEqual(t.steps.slice(3).map((s) => s.status), ['failed', 'failed'], 'إعادة تلقائية واحدة لا أكثر');
+    assert.ok(!t.steps[3].noteAr.includes(DENIED_RETRY_NOTE_AR) && t.steps[4].noteAr.includes(DENIED_RETRY_NOTE_AR), 'والإعادة بملاحظة الإذن الممنوع');
+    assert.equal(t.status, 'stopped');
+    assert.ok(listRoomPosts(readBridge(bk, dir), 'acct').some((p) => p.taskId === t3.id && /أُعيدت تلقائياً مرة بملاحظة/.test(p.body)));
     mode = 'reader-edit';
     startTask(ctx3, t3.id);
     await waitForTask(t3.id);
     t = get(t3.id);
-    assert.match(t.steps[3].denials.join(), /غيّر ملفات وهو دور قراءة: sneaky\.txt/, 'دور قراءة غيّر ملفاً ← ممنوع ظاهر');
+    assert.match(t.steps[t.steps.length - 1].denials.join(), /غيّر ملفات وهو دور قراءة: sneaky\.txt/, 'دور قراءة غيّر ملفاً ← ممنوع ظاهر');
     assert.equal(t.waiting?.kind, 'plan');
     fs.rmSync(path.join(repo, 'sneaky.txt'));
     // الاستئناف بعد الانقطاع (القرار 15)
@@ -331,6 +341,8 @@ export async function runWorkflowManagerTests(): Promise<string[]> {
     const sample = get(t1.id);
     const p = buildStepPrompt(sample, 'review', '', { projectName: 'مشروع', projectPath: repo, bk, dir });
     assert.match(p, /"verdict":"accepted"/, 'المراجع يُطلب منه الحكم المنظّم');
+    assert.match(p, /ولا تقرأ مجلد \.git/, 'ISS-076: Git يتولاه Second Brain، ولا قراءة لـ .git');
+    assert.match(p, new RegExp(`معلومات Git \\(من Second Brain\\): الفرع «${sample.branch}» من «main»\\. وآخر إيداع للتنفيذ [a-f0-9]{10} غيّر: notes\\.txt`), 'ومعلومات الفرع والإيداع في النص');
     assert.match(p, new RegExp(`<${UNTRUSTED_TAG} مصدر="غرفة المشروع \\(آخر الرسائل\\)">`), 'الغرفة داخل وسم غير موثوق');
     const rule = RULES.find((r) => r.id === 'workflow');
     assert.ok(rule?.important && rule.events.includes('workflow.waiting'));

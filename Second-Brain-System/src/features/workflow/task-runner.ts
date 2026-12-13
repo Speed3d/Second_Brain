@@ -101,7 +101,10 @@ export function decideNext(task: TaskRecord): Next {
   if (!last) return run('plan');
   if (last.status === 'running') return { action: 'none' };
   // متوقفة أو فشلت: تُعاد الخطوة نفسها بملاحظتها
-  if (last.status !== 'done') return { action: 'run', role: last.role, engine: last.engine, noteAr: last.noteAr };
+  if (last.status !== 'done') {
+    const denied = last.status === 'failed' && last.errorAr.startsWith('🛡️') && !last.noteAr.includes(DENIED_RETRY_NOTE_AR);
+    return { action: 'run', role: last.role, engine: last.engine, noteAr: denied ? [last.noteAr, DENIED_RETRY_NOTE_AR].filter(Boolean).join('\n\n') : last.noteAr };
+  }
   if (last.decision?.kind === 'redo') {
     const base = last.decision.noteAr.trim() ? `ملاحظة القائد: ${last.decision.noteAr.trim()}` : '';
     if (last.role === 'plan') return run('plan', base);
@@ -135,6 +138,12 @@ function lastDone(task: TaskRecord, role: Role): StepRecord | undefined {
   return [...task.steps].reverse().find((s) => s.role === role && s.status === 'done');
 }
 
+/** 5.6.1 (ISS-076): Git يتولاه Second Brain. والمحرّك لا يقرأ .git (agy يرفضه فيُلغى الرد كله) */
+const GIT_RULE_AR = 'Git يتولاه Second Brain وحده: هو ينشئ الفرع، ويودِع التغييرات بعد التنفيذ تلقائياً، ويعطيك الفرق ومعلومات الإيداع أدناه. فلا تضع خطوات Git في الخطة، ولا تشغّل git، ولا تقرأ مجلد .git ولا ما فيه.';
+
+/** ملاحظة الإعادة التلقائية بعد إذن ممنوع */
+export const DENIED_RETRY_NOTE_AR = '🛡️ توقفت المحاولة السابقة لأنك طلبت إذناً ممنوعاً. اعمل بما هو مسموح وحده: ملفات المشروع خارج مجلد .git، والفرق والمعلومات المرفقة هنا. بلا أوامر طرفية ولا روابط.';
+
 const ROLE_RULES_AR: Record<Role, string> = {
   plan: 'دورك: 📝 المخطِّط. اقرأ من ملفات المشروع ما يلزم (قراءة فقط، لا تعدّل أي ملف)، ثم اكتب خطة تنفيذ مرقّمة قصيرة وواضحة: الخطوات، والملفات المتوقع تغييرها، وكيف نتحقق من النجاح. وإن كان الهدف غامضاً فاكتب أسئلتك للقائد في آخر الخطة.',
   execute: 'دورك: 🔧 المنفّذ. نفّذ الخطة المعتمدة بتعديل ملفات المشروع داخل هذا المجلد وحده. لا تشغّل أوامر طرفية، ولا تقرأ ملفات .env أو الأسرار، ولا تلمس ما خارج المجلد. وفي النهاية اكتب بإيجاز: ماذا غيّرت، وفي أي ملفات، وما الذي لم تستطع فعله ولماذا.',
@@ -152,7 +161,12 @@ export function buildStepPrompt(task: TaskRecord, role: Role, noteAr: string, ct
     `أنت عضو في فريق Second Brain يعمل على مشروع «${ctx.projectName}» في هذا المجلد. اكتب ردك بالعربية.`,
     `المهمة: «${task.title}»${task.goal ? `\nالهدف: ${task.goal}` : ''}`,
     ROLE_RULES_AR[role],
+    GIT_RULE_AR,
   ];
+  if (task.branch) parts.push(`معلومات Git (من Second Brain): الفرع «${task.branch}» من «${task.baseBranch || 'الرئيسي'}».${(() => {
+    const ex = lastDone(task, 'execute');
+    return ex?.commit ? ` وآخر إيداع للتنفيذ ${ex.commit.slice(0, 10)} غيّر: ${ex.files.slice(0, 20).join('، ')}.` : '';
+  })()}`);
   const plan = lastDone(task, 'plan');
   if (plan && role !== 'plan') parts.push(`الخطة المعتمدة (اعتمدها القائد):\n${plan.text}`);
   if (role === 'plan' && plan) parts.push(wrapUntrusted('الخطة السابقة', plan.text, 12000));
@@ -289,6 +303,13 @@ async function loop(id: string, ctx: RunContext, ac: AbortController): Promise<v
     } catch (err) {
       const re = err instanceof RunnerError ? err : new RunnerError('failed', err instanceof Error ? err.message.split('\n')[0] : String(err));
       const halted = re.kind === 'aborted' || re.kind === 'auth' || re.kind === 'limit';
+      // 5.6.1: إذن ممنوع ← تُعاد الخطوة تلقائياً مرة بملاحظة الإعادة، ثم تتوقف وتسأل
+      if (re.kind === 'denied' && !step.noteAr.includes(DENIED_RETRY_NOTE_AR)) {
+        const saved = finish({ status: 'failed', errorAr: re.message }, {});
+        if (!saved) return;
+        say(ctx, saved, `«${saved.title}»: ${label}: ${re.message} أُعيدت تلقائياً مرة بملاحظة.`);
+        continue;
+      }
       const note = `⏸️ ${label} ${halted ? 'متوقفة' : 'تعثّرت'}: ${re.message} «▶️ أكمل» يعيدها.`;
       const saved = finish({ status: halted ? 'stopped' : 'failed', errorAr: re.message }, { status: 'stopped', waiting: null, statusNoteAr: note });
       if (saved) {

@@ -57,7 +57,8 @@ export interface RunResult {
 
 /** خطأ محرّك: kind يحدد هل الخطوة «متوقفة» (انقطاع أو حد) أم فشلت */
 export class RunnerError extends Error {
-  kind: 'aborted' | 'auth' | 'limit' | 'missing' | 'failed';
+  /** denied (5.6.1): طلب المحرّك إذناً ممنوعاً فأُلغي رده كله؛ يعيده مدير العمل مرة بملاحظة */
+  kind: 'aborted' | 'auth' | 'limit' | 'missing' | 'failed' | 'denied';
   constructor(kind: RunnerError['kind'], messageAr: string) {
     super(messageAr);
     this.kind = kind;
@@ -104,6 +105,16 @@ export function parseVerdict(text: string): Verdict | null {
   }
   return null;
 }
+
+/** ما يعنيه الإذن الممنوع (5.6.1، ISS-076: كانت الرسالة تقول «كتابة» وهي قراءة داخل .git) */
+const PERMISSION_AR: Record<string, string> = {
+  read_file: 'قراءة ملف خارج المسموح (خارج المشروع، أو داخل مجلد .git)',
+  write_file: 'كتابة ملف خارج المشروع (أو في دور قراءة)',
+  command: 'تشغيل أمر طرفية',
+  read_url: 'فتح رابط',
+  execute_url: 'فتح رابط',
+  mcp: 'أداة MCP',
+};
 
 /** الرد المنظّم JSON وحده: يُعرض ملخصه وأسبابه لا JSON الخام */
 function shownText(body: string, verdict: Verdict | null): string {
@@ -295,7 +306,7 @@ async function runAgy(launch: AntigravityCliLaunch, input: RunInput): Promise<Ru
     const raw = `${errorText}\n${out.stderr}`;
     const needed = /auto-denied/i.test(raw) ? /"([a-z_]+)" permission/i.exec(raw)?.[1] ?? 'أداة' : '';
     if (needed) {
-      throw new RunnerError('failed', `🛡️ أوقف Antigravity الخطوة لأنه احتاج إذناً ممنوعاً (${needed}): كتابة خارج مجلد المشروع، أو أمر طرفية، أو رابط. ورُفض الطلب.`);
+      throw new RunnerError('denied', `🛡️ أوقف Antigravity الخطوة لأنه طلب إذناً ممنوعاً: ${PERMISSION_AR[needed] ?? needed}. ورُفض الطلب.`);
     }
     if (status && status !== 'SUCCESS') {
       const why = describeAntigravityErrorAr(errorText || out.stderr.trim() || status);
