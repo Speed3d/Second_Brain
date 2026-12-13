@@ -369,7 +369,7 @@ export function getRoomRoutes(): RouteDefinition[] {
         const { task, project } = taskOf(session, readString(body, 'id', 20));
         try {
           const t = mergeTask(runContext(session, project, task), task.id);
-          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: `🔀 دُمجت «${t.title}» في «${t.baseBranch}»${t.merged?.pushed ? ' ورُفعت' : ''}.${t.merged?.noteAr ? ` ${t.merged.noteAr}` : ''}` });
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: t.merged?.noteAr.startsWith('كان فرع المهمة مدموجاً') ? `🔀 ${t.merged.noteAr}` : `🔀 دُمجت «${t.title}» في «${t.baseBranch}»${t.merged?.pushed ? ' ورُفعت' : ''}.${t.merged?.noteAr ? ` ${t.merged.noteAr}` : ''}` });
         } catch (err) {
           fail(err);
         }

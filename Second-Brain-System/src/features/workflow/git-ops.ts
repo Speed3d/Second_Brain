@@ -292,6 +292,8 @@ export interface MergeResult {
   commit: string;
   pushed: boolean;
   noteAr: string;
+  /** 5.7.1: الفرع كان مدموجاً من قبل (على جهاز آخر على الأرجح): لا إيداع جديد */
+  alreadyMerged?: boolean;
 }
 
 /**
@@ -336,6 +338,13 @@ export function mergeTaskBranch(projectPath: string, base: string, branch: strin
     } catch {
       throw new Error(`الفرع الرئيسي «${base}» على هذا الجهاز افترق عن المرفوع: وحّدهما أولاً.`);
     }
+  }
+  // 5.7.1: دُمج من قبل (جهاز آخر سبق، والمزامنة لم توصل الخبر بعد)؟ لا دمج ثانٍ ولا رسالة نجاح كاذبة
+  try {
+    git(projectPath, ['merge-base', '--is-ancestor', mergeRef, base]);
+    return { commit: headOf(projectPath), pushed: remote, noteAr: `كان فرع المهمة مدموجاً في «${base}» من قبل (على جهاز آخر على الأرجح)، فلا دمج ثانٍ.`, alreadyMerged: true };
+  } catch {
+    // لم يُدمج بعد
   }
   try {
     git(projectPath, ['merge', '--no-ff', '--quiet', '-m', `Second Brain: دمج «${title.slice(0, 120)}» (${branch})`, mergeRef], 60000);

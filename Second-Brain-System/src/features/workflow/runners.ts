@@ -95,13 +95,19 @@ export function parseVerdict(text: string): Verdict | null {
   };
   const whole = tryObj(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
   if (whole) return whole;
-  let idx = text.lastIndexOf('{"verdict"');
-  if (idx < 0) idx = text.lastIndexOf('{ "verdict"');
-  if (idx < 0) return null;
-  const tail = text.slice(idx);
-  for (let end = tail.lastIndexOf('}'); end > 0; end = tail.lastIndexOf('}', end - 1)) {
-    const v = tryObj(tail.slice(0, end + 1));
-    if (v) return v;
+  // 5.7.1 (ISS-081): الحكم كائن JSON في آخر الرد بأي ترتيب للحقول (Antigravity يرتّبها أبجدياً: reasons أولاً).
+  // يُجرَّب كل «{» من الآخر إلى الأول مع كل «}» بعده، والكائن يجب أن يحوي "verdict". بحدود حتى لا يطول.
+  const ends: number[] = [];
+  for (let e = text.lastIndexOf('}'); e >= 0 && ends.length < 40; e = text.lastIndexOf('}', e - 1)) ends.push(e);
+  let tries = 0;
+  for (let start = text.lastIndexOf('{'); start >= 0 && tries < 60; start = text.lastIndexOf('{', start - 1)) {
+    if (!text.slice(start, start + 12000).includes('"verdict"')) continue;
+    tries += 1;
+    for (const end of ends) {
+      if (end <= start) break;
+      const v = tryObj(text.slice(start, end + 1));
+      if (v) return v;
+    }
   }
   return null;
 }

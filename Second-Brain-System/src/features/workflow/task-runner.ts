@@ -229,6 +229,22 @@ function short(s: string, n: number): string {
  *               الحكم نفسه يُعرض سطراً مفهوماً («✅ الحكم: مقبول»)، والنص الخام يبقى في الخطوة للمدقّق.
  */
 export function stripVerdictJson(text: string): string {
+  // 5.7.1 (ISS-081): كائن الحكم في آخر الرد بأي ترتيب للحقول، ولو جاء في آخر سطر نصي
+  const raw = String(text || '');
+  const at = raw.lastIndexOf('{', raw.lastIndexOf('"verdict"'));
+  if (at >= 0) {
+    const tail = raw.slice(at).trim();
+    try {
+      const o = JSON.parse(tail) as Record<string, unknown>;
+      if (o && (o.verdict === 'accepted' || o.verdict === 'changes')) return stripVerdictLines(raw.slice(0, at));
+    } catch {
+      // ليس كائناً كاملاً حتى النهاية: الطريقة السطرية أدناه
+    }
+  }
+  return stripVerdictLines(raw);
+}
+
+function stripVerdictLines(text: string): string {
   return String(text || '')
     .replace(/```(?:json)?\s*\{[\s\S]*?"verdict"[\s\S]*?\}\s*```/g, '')
     .split('\n')
@@ -560,9 +576,9 @@ export function mergeTask(ctx: RunContext, id: string): TaskRecord {
   const r = mergeTaskBranch(ctx.projectPath, task.baseBranch, task.branch, task.title);
   const at = (ctx.now?.() ?? new Date()).toISOString();
   const merged = { at, commit: r.commit, pushed: r.pushed, device: ctx.device.name, noteAr: r.noteAr.slice(0, 600) };
-  const withMerge: TaskRecord = { ...task, merged, statusNoteAr: `🔀 دُمجت في «${task.baseBranch}»${r.pushed ? ' ورُفع' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`.slice(0, 4000) };
+  const withMerge: TaskRecord = { ...task, merged, statusNoteAr: (r.alreadyMerged ? `🔀 ${r.noteAr}` : `🔀 دُمجت في «${task.baseBranch}»${r.pushed ? ' ورُفع' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`).slice(0, 4000) };
   const saved = writeBridgeRecord(ctx.bk, 'task', { ...withMerge, handoff: buildHandoff(withMerge, null, ctx.device.name, at), updatedAt: at }, dir);
-  say(ctx, saved, `🔀 «${saved.title}» دُمجت في «${saved.baseBranch}» (${r.commit.slice(0, 10)})${r.pushed ? ' ورُفعت' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`);
+  say(ctx, saved, r.alreadyMerged ? `🔀 «${saved.title}»: ${r.noteAr}` : `🔀 «${saved.title}» دُمجت في «${saved.baseBranch}» (${r.commit.slice(0, 10)})${r.pushed ? ' ورُفعت' : ''}.${r.noteAr ? ` ${r.noteAr}` : ''}`);
   return saved;
 }
 

@@ -25,7 +25,8 @@ import { getRoomRoutes } from '../src/features/dashboard-app/routes/room-routes.
 import { listRoomPosts } from '../src/features/project-room/room-service.ts';
 import { compareSemver, MIN_SYNC_APP_VERSION } from '../src/features/sync/multi-writer-sync.ts';
 import { pushTaskBranch } from '../src/features/workflow/git-ops.ts';
-import type { RunInput, RunResult } from '../src/features/workflow/runners.ts';
+import { parseVerdict, type RunInput, type RunResult } from '../src/features/workflow/runners.ts';
+import { UNTRUSTED_RULE_AR } from '../src/features/assistant/untrusted-content.ts';
 import { buildHandoff, buildStepPrompt, continueHere, decideStep, mergeTask, percentOf, startTask, stripVerdictJson, waitForTask, type RunContext } from '../src/features/workflow/task-runner.ts';
 import { createTask, DEFAULT_ROLES } from '../src/features/workflow/task-service.ts';
 
@@ -153,6 +154,14 @@ export async function runHandoffContinuityTests(): Promise<string[]> {
     assert.equal(git(repoB, ['branch', '--show-current']), 'main');
     assert.equal(merged.handoff?.percent, 100);
     assert.throws(() => mergeTask(ctxB, t.id), /دُمجت من قبل/);
+    // 5.7.1: جهاز آخر لم يصله خبر الدمج بعد (المهمة عنده مكتملة بلا «دُمجت») فضغط الدمج: لا دمج ثانٍ ولا نجاح كاذب
+    const mainBefore = remoteSha('main');
+    writeBridgeRecord(bk, 'task', { ...get(t.id), merged: null, updatedAt: new Date().toISOString() }, dir);
+    git(repoA, ['switch', '-q', 'main']);
+    const again = mergeTask(ctxA, t.id);
+    assert.ok(again.merged && /كان فرع المهمة مدموجاً/.test(again.merged.noteAr), 'يقول: كان مدموجاً من قبل');
+    assert.equal(remoteSha('main'), mainBefore, 'ولا إيداع دمج ثانٍ');
+    assert.ok(listRoomPosts(readBridge(bk, dir), 'acct', { limit: 80 }).some((p) => p.body.includes('كان فرع المهمة مدموجاً')), 'والغرفة تقول ذلك لا «دُمجت» مرة ثانية');
     // تعارض: مهمة ثانية تعدّل notes.txt، والرئيسي تغيّر في السطر نفسه
     git(repoA, ['switch', '-q', 'main']);
     git(repoA, ['pull', '-q', 'origin', 'main']);
@@ -192,6 +201,13 @@ export async function runHandoffContinuityTests(): Promise<string[]> {
     assert.equal(stripVerdictJson('راجعت.\n{"verdict":"changes","summaryAr":"x","reasons":[]}'), 'راجعت.');
     assert.equal(stripVerdictJson('أ\n```json\n{"verdict":"accepted","summaryAr":"x","reasons":[]}\n```\nب'), 'أ\n\nب');
     assert.equal(stripVerdictJson('{ ليس JSON "verdict"'), '{ ليس JSON "verdict"', 'ما ليس JSON يبقى');
+    // 5.7.1 (ISS-081): حكم Antigravity الحقيقي: الحقول أبجدية (reasons أولاً) وبعد النص، وفيه \u003e
+    const agyReview = 'راجعت التغييرات، النتيجة **مقبول**:\n- سليم.\n{"reasons":["علامة الاقتباس \\u003e صحيحة","لا حذف"],"summaryAr":"مقبول","verdict":"accepted"}';
+    assert.deepEqual(parseVerdict(agyReview), { accepted: true, summaryAr: 'مقبول', reasons: ['علامة الاقتباس > صحيحة', 'لا حذف'] }, 'الحكم يُقرأ بأي ترتيب للحقول');
+    assert.equal(stripVerdictJson(agyReview), 'راجعت التغييرات، النتيجة **مقبول**:\n- سليم.', 'ويُحذف من النص المعروض');
+    assert.equal(parseVerdict('نص {"a":1} ثم {"summaryAr":"x","verdict":"changes","reasons":[]} انتهى')?.accepted, false, 'وفي وسط النص');
+    assert.equal(parseVerdict('{"verdict":"maybe"}'), null);
+    assert.ok(UNTRUSTED_RULE_AR.includes('‹ و ›'), 'والتعليمات تشرح ‹ › للوكيل');
     const plain = validateTask({ ...get(t.id) });
     assert.deepEqual([plain.handoff?.percent, plain.merged?.pushed, percentOf(plain)], [100, true, 100], 'التحقق يحفظ «أين وصلنا» والدمج');
     const h = buildHandoff({ ...plain, status: 'stopped', merged: null, statusNoteAr: '⏸️ متوقفة: انتهت الحصة.' }, { pushed: false, commit: '', noteAr: 'تعذّر الرفع: شبكة.' }, 'Asus', '2026-12-14T10:00:00.000Z');
