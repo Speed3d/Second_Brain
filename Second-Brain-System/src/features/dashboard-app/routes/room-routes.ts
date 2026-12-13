@@ -17,7 +17,7 @@ import { deriveBridgeKey, readBridge } from '../../agent-bridge/bridge-store.ts'
 import { listConversations } from '../../conversations/conversation-store.ts';
 import { deriveKnowledgeKey } from '../../knowledge/knowledge-store.ts';
 import { getProjectDetails } from '../../project-indexer/project-details.ts';
-import { deleteRoomPost, listRoomPosts, postToRoom, roomArchive } from '../../project-room/room-service.ts';
+import { deleteRoomPost, listRoomPosts, mentionableAgents, postToRoom, roomArchive } from '../../project-room/room-service.ts';
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 
 function bkOf(session: RouteContext['session']): Buffer {
@@ -63,6 +63,8 @@ export function getRoomRoutes(): RouteDefinition[] {
           // «🧭 أين وصلنا» تُكتب بعد كل خطوة من مدير العمل (5.5.0 – 5.7.0)
           handoff: null,
           posts: listRoomPosts(data, project.id, { limit: 60 }),
+          // 5.4.1: قائمة @ في المحادثة
+          agents: mentionableAgents(data),
           assistantConversations: listConversations(session!.vault, 'commander', project.id).slice(0, 20),
           agentConversations: details.conversations.slice(0, 20),
           worklog: details.changelog.slice(0, 15),

@@ -644,3 +644,11 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .command-grid.is-room .core-card { display: none; }
 .msg-agent { align-self: flex-start; border: 1px dashed var(--line-strong); background: var(--cyan-soft); }
 .msg-agent .msg-meta, .msg-room-meta { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+
+/* 5.4.1: قائمة @ وتمييز الأسماء المذكورة */
+.chat-form { position: relative; }
+.mention-menu { position: absolute; bottom: 100%; inset-inline-start: 0; z-index: 20; list-style: none; margin: 0 0 6px; padding: 4px; min-width: 280px; max-height: 240px; overflow: auto; background: var(--bg-elev); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
+.mention-menu li { padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.mention-menu li[aria-selected="true"], .mention-menu li:hover { background: var(--cyan-soft); }
+.mention-menu .mono { direction: ltr; unicode-bidi: isolate; font-size: 0.8rem; color: var(--muted); }
+.mention { color: var(--cyan); font-weight: 600; unicode-bidi: isolate; }

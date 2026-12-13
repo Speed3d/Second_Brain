@@ -1582,7 +1582,7 @@
   }
 
   // ===================== 5.4.0: «غرفة المشروع» (docs/21) =====================
-  const room = { projectId: null, name: '', lastAt: '', seen: new Set(), timer: null, view: null };
+  const room = { projectId: null, name: '', lastAt: '', seen: new Set(), timer: null, view: null, agents: [] };
 
   function roomView() {
     if (!room.view && window.SBRoomView) {
@@ -1625,7 +1625,7 @@
     const role = p.from === 'commander' ? 'user' : p.from === 'assistant' ? 'assistant' : 'agent';
     const node = appendMessage('commander', role, '');
     node.appendChild(el('span', { className: 'msg-room-meta', text: (role === 'agent' ? '🤖 ' : '') + p.fromName + ' · ' + p.device + ' · ' + formatDateAr(p.createdAt) }));
-    node.appendChild(document.createTextNode(p.body));
+    appendWithMentions(node, p.body, p.mentions || []);
   }
 
   async function enterRoom(projectId) {
@@ -1644,6 +1644,7 @@
     }
     if (room.projectId !== projectId) return;
     room.name = d.project.name;
+    room.agents = d.agents || [];
     $('#chatTitle').textContent = '🧭 غرفة: ' + d.project.name;
     $('.command-grid').classList.add('is-room');
     showWhen($('#roomTop'), true);
@@ -1659,6 +1660,8 @@
 
   function leaveRoom() {
     room.projectId = null;
+    room.agents = [];
+    closeMentionMenu();
     room.seen = new Set();
     store.set('room.project', '');
     if (room.timer) clearInterval(room.timer);
@@ -1700,6 +1703,113 @@
         if (p.createdAt > room.lastAt) room.lastAt = p.createdAt;
       } else renderPost(p);
     });
+  }
+
+  /** 5.4.1: نص الرسالة بأسماء الوكلاء المذكورة مميّزة (نص فقط، بلا HTML) */
+  function appendWithMentions(node, body, mentions) {
+    if (!mentions.length) {
+      node.appendChild(document.createTextNode(body));
+      return;
+    }
+    const re = /(@[A-Za-z0-9][A-Za-z0-9-]{1,39}|@الكل|@all)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(body))) {
+      const id = m[0] === '@الكل' || m[0].toLowerCase() === '@all' ? 'all' : m[0].slice(1).toLowerCase();
+      if (!mentions.includes(id)) continue;
+      if (m.index > last) node.appendChild(document.createTextNode(body.slice(last, m.index)));
+      node.appendChild(el('span', { className: 'mention', text: m[0] }));
+      last = m.index + m[0].length;
+    }
+    if (last < body.length) node.appendChild(document.createTextNode(body.slice(last)));
+  }
+
+  // ----- 5.4.1: قائمة @ -----
+  const mention = { open: false, items: [], index: 0, start: -1 };
+
+  function closeMentionMenu() {
+    mention.open = false;
+    const menu = $('#mentionMenu');
+    if (menu) {
+      menu.hidden = true;
+      menu.replaceChildren();
+    }
+    const ta = $('#chatInput');
+    if (ta) ta.removeAttribute('aria-activedescendant');
+  }
+
+  /** الكلمة التي تبدأ بـ @ قبل المؤشر مباشرة (أو null) */
+  function mentionQuery(ta) {
+    const before = ta.value.slice(0, ta.selectionStart);
+    const m = /(^|[\s(،,:؛])@([^\s@]{0,40})$/.exec(before);
+    return m ? { query: m[2].toLowerCase(), start: before.length - m[2].length - 1 } : null;
+  }
+
+  function renderMentionMenu() {
+    const menu = $('#mentionMenu');
+    menu.replaceChildren(
+      ...mention.items.map((a, i) => {
+        const li = el('li', {
+          attrs: { id: 'mention-opt-' + i, role: 'option', 'aria-selected': i === mention.index ? 'true' : 'false' },
+          children: [el('span', { text: a.id === 'all' ? '📣 ' + a.name : '🤖 ' + a.name }), el('span', { className: 'mono', text: '@' + a.id }), a.device ? el('span', { className: 'small muted', text: '· ' + a.device }) : null],
+        });
+        // mousedown قبل blur الخانة: الاختيار بالنقر
+        li.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          mention.index = i;
+          pickMention();
+        });
+        return li;
+      })
+    );
+    menu.hidden = false;
+    $('#chatInput').setAttribute('aria-activedescendant', 'mention-opt-' + mention.index);
+  }
+
+  function updateMentionMenu() {
+    const ta = $('#chatInput');
+    if (!room.projectId || !ta) return closeMentionMenu();
+    const q = mentionQuery(ta);
+    if (!q) return closeMentionMenu();
+    const all = room.agents.concat([{ id: 'all', name: 'الكل (كل الوكلاء)', device: '' }]);
+    mention.items = all.filter((a) => a.id.toLowerCase().startsWith(q.query) || a.name.toLowerCase().includes(q.query) || (a.id === 'all' && 'الكل'.startsWith(q.query))).slice(0, 8);
+    if (!mention.items.length) return closeMentionMenu();
+    mention.start = q.start;
+    if (!mention.open || mention.index >= mention.items.length) mention.index = 0;
+    mention.open = true;
+    renderMentionMenu();
+  }
+
+  function pickMention() {
+    const ta = $('#chatInput');
+    const a = mention.items[mention.index];
+    if (!a || mention.start < 0) return closeMentionMenu();
+    const insert = '@' + a.id + ' ';
+    const end = ta.selectionStart;
+    ta.value = ta.value.slice(0, mention.start) + insert + ta.value.slice(end);
+    const pos = mention.start + insert.length;
+    ta.setSelectionRange(pos, pos);
+    closeMentionMenu();
+    ta.focus();
+  }
+
+  function onMentionKeydown(e) {
+    if (!mention.open || e.target.id !== 'chatInput') return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const n = mention.items.length;
+      mention.index = (mention.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      renderMentionMenu();
+    } else if ((e.key === 'Enter' && !e.shiftKey && !e.isComposing) || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      pickMention();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMentionMenu();
+    }
   }
 
   function newRoomConversation() {
@@ -4296,6 +4406,11 @@
     // 5.2.0: اختيار النموذج في المحادثة يُحفظ لهذا المتصفح
     // 5.4.0: اختيار المشروع يفتح غرفته
     $('#roomProject').addEventListener('change', (e) => (e.target.value ? enterRoom(e.target.value) : leaveRoom()));
+    // 5.4.1: قائمة @ (الالتقاط على النموذج قبل مستمع Enter في الخانة، فلا يُرسل الاختيار الرسالة)
+    $('#chatInput').addEventListener('input', updateMentionMenu);
+    $('#chatInput').addEventListener('click', updateMentionMenu);
+    $('#chatInput').addEventListener('blur', () => setTimeout(closeMentionMenu, 150));
+    $('#chatInput').form.addEventListener('keydown', onMentionKeydown, true);
     $('#chatModelSelect').addEventListener('change', (e) => {
       store.set('chat.model', e.target.value || 'auto');
       loadChatModels();

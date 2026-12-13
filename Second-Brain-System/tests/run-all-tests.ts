@@ -68,6 +68,7 @@ import { runDeviceTrustTests } from './53-device-trust.test.ts';
 import { runModelSourcesTests } from './54-model-sources.test.ts';
 import { runBridgeSimpleTests } from './55-bridge-simple.test.ts';
 import { runProjectRoomTests } from './56-project-room.test.ts';
+import { runRoomMentionsTests } from './57-room-mentions.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -358,6 +359,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '56. اختبارات غرفة المشروع (الرسائل بالترتيب والحذف يبقى، والأرشيف، والمزامنة بين جهازين، والمحادثات مرتبطة بالمشروع، وسياق المساعد غير الموثوق، والمسارات عبر الخادم، والجسر خارج الشريط)',
       file: 'tests/56-project-room.test.ts',
       runner: runProjectRoomTests,
+    },
+    {
+      name: '57. اختبارات @ في غرفة المشروع (تحليل الذكر بالمعرّف المسجّل و«@الكل»، وقائمة @ بالمفعّلين، و mentionsYou للوكيل وعدّه في أداة MCP، والواجهة بلا HTML ومستمع الالتقاط قبل Enter)',
+      file: 'tests/57-room-mentions.test.ts',
+      runner: runRoomMentionsTests,
     },
   ];
 

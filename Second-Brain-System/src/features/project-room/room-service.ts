@@ -30,6 +30,36 @@ export interface RoomPostView {
   device: string;
   body: string;
   createdAt: string;
+  /** 5.4.1: الوكلاء المذكورون بـ @ (و all لـ «@الكل») */
+  mentions: string[];
+  /** 5.4.1: لأداة الوكيل: الرسالة تذكره هو أو الكل */
+  mentionsYou?: boolean;
+}
+
+/** «@الكل» أو «@all»: رسالة لكل الوكلاء */
+export const MENTION_ALL = 'all';
+
+/**
+ * Hint بالعربي: 5.4.1: الوكلاء المذكورون في نص (‎@معرّف لوكيل مسجّل، أو «@الكل»). المعرّف غير المسجّل يُتجاهل.
+ */
+export function mentionsOf(body: string, agentIds: Iterable<string>): string[] {
+  const known = new Set(agentIds);
+  const out: string[] = [];
+  for (const m of String(body).matchAll(/(^|[\s(،,:؛])@([A-Za-z0-9][A-Za-z0-9-]{1,39}|الكل|all)(?=$|[\s.,،:؛!?؟)])/g)) {
+    const id = m[2] === 'الكل' || m[2].toLowerCase() === 'all' ? MENTION_ALL : m[2].toLowerCase();
+    if ((id === MENTION_ALL || known.has(id)) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Hint بالعربي: 5.4.1: الوكلاء المسجّلون المفعّلون لقائمة @ (المعرّف، والاسم، وآخر جهاز ظهر عليه).
+ */
+export function mentionableAgents(data: BridgeData): Array<{ id: string; name: string; device: string }> {
+  return [...data.agents.values()]
+    .filter((a) => a.enabled)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((a) => ({ id: a.id, name: a.nameAr, device: a.lastSeen?.device || a.device || '' }));
 }
 
 function deviceName(): string {
@@ -65,13 +95,26 @@ export function postToRoom(bk: Buffer, input: { projectId: string; from: string;
 /**
  * Hint بالعربي: رسائل غرفة مشروع بالترتيب (الأقدم أولاً)، آخر limit منها، وبعد since إن أُعطي. المحذوف لا يظهر.
  */
-export function listRoomPosts(data: BridgeData, projectId: string, opts: { limit?: number; since?: string } = {}): RoomPostView[] {
+export function listRoomPosts(data: BridgeData, projectId: string, opts: { limit?: number; since?: string; forAgent?: string } = {}): RoomPostView[] {
   const limit = Math.max(1, Math.min(200, opts.limit ?? 60));
   const list = [...data.posts.values()]
     .filter((p) => p.projectId === projectId && !p.deleted && (!opts.since || p.createdAt > opts.since))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     .slice(-limit);
-  return list.map((p) => ({ id: p.id, from: p.from, fromName: authorName(data, p.from), device: p.device, body: p.body, createdAt: p.createdAt }));
+  const ids = [...data.agents.keys()];
+  return list.map((p) => {
+    const mentions = mentionsOf(p.body, ids);
+    return {
+      id: p.id,
+      from: p.from,
+      fromName: authorName(data, p.from),
+      device: p.device,
+      body: p.body,
+      createdAt: p.createdAt,
+      mentions,
+      ...(opts.forAgent ? { mentionsYou: p.from !== opts.forAgent && (mentions.includes(opts.forAgent) || mentions.includes(MENTION_ALL)) } : {}),
+    };
+  });
 }
 
 /**

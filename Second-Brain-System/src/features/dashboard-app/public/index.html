@@ -158,7 +158,9 @@
             </div>
             <form class="chat-form" data-form="chat" data-mode="commander">
               <label for="chatInput" class="sr-only">رسالتك</label>
-              <textarea id="chatInput" rows="2" placeholder="اكتب سؤالك… (Enter للإرسال، Shift+Enter لسطر جديد)"></textarea>
+              <!-- 5.4.1: قائمة الوكلاء عند كتابة @ في غرفة مشروع -->
+              <ul class="mention-menu" id="mentionMenu" role="listbox" aria-label="الوكلاء" hidden></ul>
+              <textarea id="chatInput" rows="2" placeholder="اكتب سؤالك… (Enter للإرسال، Shift+Enter لسطر جديد)" aria-controls="mentionMenu" aria-autocomplete="list"></textarea>
               <div class="chat-actions">
                 <button type="submit" class="btn btn-primary">إرسال</button>
                 <button type="button" class="btn btn-ghost" data-action="voice" data-mode="commander">🎤 بالصوت</button>
