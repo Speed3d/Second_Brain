@@ -13,7 +13,7 @@
 
 import * as path from 'node:path';
 import { applyBridgeLive, publishBridgeLive, type BridgeLiveApply } from './bridge-live.ts';
-import { deriveCommandKey, processDeviceCommands, readCommandLog, sendDeviceCommand, type CommandLogEntry, type CommandType, type DeviceCommand } from './device-commands.ts';
+import { deriveCommandKey, processDeviceCommands, readCommandLog, sendDeviceCommand, type CommandLogEntry, type CommandType, type DeviceCommand, type TaskRunAction } from './device-commands.ts';
 import { createDeviceSigner, loadDeviceSigner, type DeviceSigner } from './device-keys.ts';
 import { resolveKnowledgeKeyFor } from './device-status.ts';
 import { activeTrustFor, listTrust, trustDir, trustId, writeTrust, type TrustRecord } from './device-trust.ts';
@@ -83,14 +83,14 @@ export function revokeDevice(ctx: Pick<SyncContext, 'dataDir' | 'device'>, id: s
 /**
  * Hint بالعربي: دالة إرسال أمر إلى جهاز معتمد. تحتاج أن يكون هذا الجهاز معتمداً، ومفتاح المعرفة متاحاً.
  */
-export function sendCommandTo(ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syncRoot'>, vault: VaultLike, to: string, type: CommandType): DeviceCommand {
+export function sendCommandTo(ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syncRoot'>, vault: VaultLike, to: string, type: CommandType, task?: { taskId: string; action: TaskRunAction }): DeviceCommand {
   const trust = readTrust(ctx);
   const signer = thisDeviceSigner(ctx, trust);
   if (!signer) throw new Error('اعتمد هذا الجهاز أولاً («✅ اعتمد هذا الجهاز») حتى يوقّع أوامره.');
   if (!activeTrustFor(trust, to)) throw new Error('الجهاز الهدف غير معتمد: اعتمده من عليه أولاً.');
   const kk = resolveKnowledgeKeyFor(vault, knowledgeDirOf(ctx));
   if (!kk) throw new Error('مفتاح المعرفة غير متاح هنا: افتح الخزنة بكلمة المرور الرئيسية.');
-  return sendDeviceCommand(ctx.syncRoot, signer, deriveCommandKey(kk), to, type);
+  return sendDeviceCommand(ctx.syncRoot, signer, deriveCommandKey(kk), to, type, Date.now(), task);
 }
 
 /**
@@ -99,7 +99,7 @@ export function sendCommandTo(ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syn
 export async function processCommandsFor(
   ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syncRoot'>,
   vault: VaultLike,
-  handlers: Record<CommandType, () => Promise<{ ok: boolean; messageAr: string }>>,
+  handlers: Record<CommandType, (cmd: DeviceCommand) => Promise<{ ok: boolean; messageAr: string }>>,
   now: number = Date.now()
 ): Promise<CommandLogEntry[]> {
   const kk = resolveKnowledgeKeyFor(vault, knowledgeDirOf(ctx));

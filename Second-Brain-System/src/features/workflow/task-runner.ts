@@ -290,6 +290,8 @@ export function buildHandoff(task: TaskRecord, push: PushResult | null, deviceNa
   const pushed = push ? push.pushed : (prev?.pushed ?? false);
   const commit = (push?.commit || prev?.commit || '').slice(0, 64);
   const pushedAt = push?.pushed ? at : (prev?.pushedAt ?? '');
+  // 5.8.0: من رفع فعلاً (بعد النقل إلى جهاز آخر كان يُكتب الجهاز الجديد)
+  const pushedBy = (push?.pushed ? deviceName : prev?.pushedBy || prev?.device || deviceName).slice(0, 60);
   const remoteNoteAr = (push ? push.noteAr : (prev?.remoteNoteAr ?? '')).slice(0, 600);
   const files = [...new Set(task.steps.filter((s) => s.role === 'execute' && s.status === 'done').flatMap((s) => s.files))].slice(0, 100);
   const commits = task.steps.filter((s) => s.role === 'execute' && s.commit).length;
@@ -305,7 +307,7 @@ export function buildHandoff(task: TaskRecord, push: PushResult | null, deviceNa
   const pushLine = !task.branch
     ? 'لا فرع بعد.'
     : pushed
-      ? `رُفع: ${commits ? `${commits} إيداع تنفيذ` : 'الفرع'} على \`${task.branch}\`${commit ? `، آخره ${commit.slice(0, 10)}` : ''} بتاريخ ${pushedAt.slice(0, 16).replace('T', ' ')} من «${deviceName}».`
+      ? `رُفع: ${commits ? `${commits} إيداع تنفيذ` : 'الفرع'} على \`${task.branch}\`${commit ? `، آخره ${commit.slice(0, 10)}` : ''} بتاريخ ${pushedAt.slice(0, 16).replace('T', ' ')} من «${pushedBy}».`
       : `لم يُرفع بعد: ${remoteNoteAr || 'العمل على هذا الجهاز وحده حتى الآن.'}`;
   const summaryAr = [
     `«${task.title}» · ${percent}% · ${TASK_STATUS_LABELS_AR[task.status]}`,
@@ -316,7 +318,7 @@ export function buildHandoff(task: TaskRecord, push: PushResult | null, deviceNa
   ]
     .filter(Boolean)
     .join('\n');
-  return { summaryAr: summaryAr.slice(0, 6000), at, percent, pushed, pushedAt, commit, device: deviceName, lastWorkAr, nextAr, files, remoteNoteAr };
+  return { summaryAr: summaryAr.slice(0, 6000), at, percent, pushed, pushedAt, pushedBy, commit, device: deviceName, lastWorkAr, nextAr, files, remoteNoteAr };
 }
 
 /** يكتب «أين وصلنا» بعد رفع اختياري */
@@ -498,7 +500,7 @@ export function decideStep(ctx: RunContext, id: string, stepId: string, kind: 'a
       statusNoteAr: final
         ? `✅ اعتمدها القائد. الفرع ${t.branch} جاهز: «🔀 ادمج في ${t.baseBranch || 'الرئيسي'}» حين تريد.`
         : elsewhere
-          ? `${kind === 'approve' ? '✅ اعتمدها القائد' : '↩️ أعادها القائد بملاحظة'}. تكمل على «${t.runDevice.name}» بـ«▶️ أكمل» هناك، أو «▶️ أكمل من هنا» على هذا الجهاز.`
+          ? `${kind === 'approve' ? '✅ اعتمدها القائد' : '↩️ أعادها القائد بملاحظة'}. يكمل «${t.runDevice.name}» حين يصله الأمر (دقيقة أو أكثر).`
           : kind === 'approve'
             ? '✅ اعتمدها القائد، ويكمل مدير العمل.'
             : '↩️ أعادها القائد بملاحظة.',
@@ -555,7 +557,8 @@ export function continueHere(ctx: RunContext, id: string, dirtyAction: DirtyActi
       statusNoteAr: t.status === 'waiting' ? t.statusNoteAr : `📲 انتقلت من «${from}» إلى «${ctx.device.name}».`,
       steps: t.steps.map((s) => (s.status === 'running' ? { ...s, status: 'stopped', errorAr: `انقطعت على «${from}»`, endedAt: at } : s)),
     };
-    return { ...m, handoff: buildHandoff(m, { pushed: true, commit: head, noteAr: '' }, ctx.device.name, at) };
+    // 5.8.0: الرفع السابق كما هو (من رفع ومتى)، وإلا ما جُلب الآن
+    return { ...m, handoff: buildHandoff(m, t.handoff?.pushed ? null : { pushed: true, commit: head, noteAr: '' }, ctx.device.name, at) };
   });
   if (!moved) throw new Error('تعذّر نقل المهمة.');
   say(ctx, moved, `📲 «${moved.title}» انتقلت من «${from}» إلى «${ctx.device.name}» (الفرع ${moved.branch} عند ${head.slice(0, 10)}).`);

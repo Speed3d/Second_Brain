@@ -25,9 +25,11 @@ import { recordKind } from './records.ts';
 import { buildSyncContext, describeSyncIoError, readDeviceInfo, readSyncSettings, type SyncContext } from './sync-context.ts';
 import { getLatestDeviceMetrics, measureNow } from '../devices/device-metrics.ts';
 import { commandLogOf, processCommandsFor, readTrust, runBridgeLive, thisDeviceSigner } from '../devices/device-service.ts';
+import { deriveBridgeKey } from '../agent-bridge/bridge-store.ts';
+import { runRemoteTask } from '../workflow/remote-run.ts';
 import type { CommandLogEntry } from '../devices/device-commands.ts';
 import { buildDeviceCenter, type DeviceCenterView } from '../devices/device-center.ts';
-import { readDeviceStatuses, resolveDeviceStatusKey, writeDeviceStatus, type DeviceProjectStatus, type DeviceStatusPayload, type DeviceStatusRead } from '../devices/device-status.ts';
+import { readDeviceStatuses, resolveDeviceStatusKey, resolveKnowledgeKeyFor, writeDeviceStatus, type DeviceProjectStatus, type DeviceStatusPayload, type DeviceStatusRead } from '../devices/device-status.ts';
 import { countConflicts, countHeldIncoming, countTrash, listConflicts, listTrash, readHeldIncoming, readSyncIndex, removeTrashEntry, syncDataDir, type ConflictEntry } from './sync-store.ts';
 
 /** جهاز كما يظهر في صفحة المزامنة */
@@ -209,6 +211,13 @@ export async function processDeviceCommandsNow(vault: UnlockedVault | null): Pro
         if (!vault) return { ok: false, messageAr: '🔒 الخزنة مقفلة على هذا الجهاز: لا مزامنة بلا فتحها (كُتبت حالته فقط).' };
         syncTick(vault);
         return { ok: true, messageAr: '🔄 زُومن الجهاز.' };
+      },
+      // 5.8.0: تشغيل مهمة (أو إيقافها) هنا. يعمل والخزنة مقفلة بالنسخة المحلية لمفتاح المعرفة
+      'task-run': async (cmd) => {
+        const kk = resolveKnowledgeKeyFor(vault, path.join(ctx.dataDir, 'knowledge'));
+        if (!kk) return { ok: false, messageAr: '🔒 مفتاح المعرفة غير متاح على هذا الجهاز: افتح الخزنة مرة بكلمة المرور.' };
+        runBridgeLive(ctx, vault); // سجل المهمة وآخر القرارات أولاً
+        return runRemoteTask({ bk: deriveBridgeKey(kk), taskId: cmd.taskId ?? '', action: cmd.action === 'stop' ? 'stop' : 'run', device: { id: ctx.device.deviceId, name: ctx.device.deviceName }, secrets: vault?.secrets ?? [] });
       },
     });
     if (done.length) {

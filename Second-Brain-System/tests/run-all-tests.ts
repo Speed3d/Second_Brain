@@ -74,6 +74,7 @@ import { runWorkflowManagerTests } from './59-workflow-manager.test.ts';
 import { runDeviceJoinTests } from './60-device-join.test.ts';
 import { runSyncAfterJoinTests } from './61-sync-after-join.test.ts';
 import { runHandoffContinuityTests } from './62-handoff-continuity.test.ts';
+import { runRemoteRunTests } from './63-remote-run.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -394,6 +395,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '62. اختبارات «أين وصلنا» والاستمرارية (الرفع بعد كل خطوة إلى مستودع بعيد وهمي، والخلاصة، و«▶️ أكمل من هنا» على نسخة ثانية حتى النهاية، و«🔀 ادمج في الرئيسي» والتعارض، والحمايات)',
       file: 'tests/62-handoff-continuity.test.ts',
       runner: runHandoffContinuityTests,
+    },
+    {
+      name: '63. اختبارات التشغيل على جهاز آخر (أمر task-run الموقّع، وأول تشغيل ينشئ الفرع على جهاز التنفيذ ويرفعه، والقرار من جهاز آخر ثم الإكمال هناك بالمحرّك المحلي، والإيقاف، ولا يُسأل أحد هناك، و«أين وصلنا» تحفظ من رفع)',
+      file: 'tests/63-remote-run.test.ts',
+      runner: runRemoteRunTests,
     },
   ];
 

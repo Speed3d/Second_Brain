@@ -475,6 +475,8 @@ export interface TaskHandoff {
   /** هل الفرع مرفوع حتى آخر إيداع (فيكمل منه جهاز آخر) */
   pushed: boolean;
   pushedAt: string;
+  /** 5.8.0: الجهاز الذي رفع آخر إيداع (لا الجهاز الذي كتب الخلاصة) */
+  pushedBy: string;
   commit: string;
   device: string;
   lastWorkAr: string;
@@ -572,6 +574,7 @@ export function validateTask(v: unknown): TaskRecord {
           percent: Number.isFinite(h.percent) ? Math.max(0, Math.min(100, Math.round(Number(h.percent)))) : 0,
           pushed: h.pushed === true,
           pushedAt: typeof h.pushedAt === 'string' && h.pushedAt ? iso(h.pushedAt, 'وقت الرفع') : '',
+          pushedBy: text(h.pushedBy ?? '', 'الجهاز الرافع', LIMITS.device),
           commit: typeof h.commit === 'string' && /^[a-f0-9]{0,64}$/.test(h.commit) ? h.commit : '',
           device: text(h.device ?? '', 'جهاز الخلاصة', LIMITS.device),
           lastWorkAr: text(h.lastWorkAr ?? '', 'آخر عمل', LIMITS.note),

@@ -106,8 +106,9 @@
               children: [
                 t.status === 'waiting' ? h.button('✋ قرارك', 'btn-primary btn-sm', () => openTaskPanel(t.id)) : null,
                 (t.status === 'ready' || t.status === 'stopped') && t.here ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary btn-sm', (e) => startTask(t.id, e.currentTarget)) : null,
-                (t.status === 'ready' || t.status === 'stopped') && !t.here ? h.button('▶️ أكمل من هنا', 'btn-primary btn-sm', (e) => continueTask(t.id, e.currentTarget)) : null,
-                t.status === 'running' && t.here ? h.button('⏹️ أوقف', 'btn-ghost btn-sm', (e) => stopTask(t.id, e.currentTarget)) : null,
+                (t.status === 'ready' || t.status === 'stopped') && !t.here ? h.button('📡 شغّل على «' + t.runDevice.name + '»', 'btn-primary btn-sm', (e) => startRemote(t.id, t.runDevice.name, e.currentTarget)) : null,
+                (t.status === 'ready' || t.status === 'stopped') && !t.here && t.steps.length ? h.button('▶️ أكمل من هنا', 'btn-ghost btn-sm', (e) => continueTask(t.id, e.currentTarget)) : null,
+                t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost btn-sm', (e) => stopTask(t.id, e.currentTarget)) : null,
                 t.status === 'done' && !t.merged ? h.button('🔀 ادمج', 'btn-ghost btn-sm', (e) => mergeTaskUi(t.id, t.baseBranch, t.branch, e.currentTarget)) : null,
                 t.status !== 'done' && t.status !== 'cancelled'
                   ? h.button('✖️ إلغاء', 'btn-ghost btn-sm', async (e) => {
@@ -218,6 +219,49 @@
         return true;
       } catch (err) {
         h.toast('❌ ' + err.message, 'error', 12000);
+        return false;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /** 5.8.0: كلمة المرور الرئيسية في نافذة (التشغيل على جهاز آخر يعدّل كوداً هناك) */
+    function askPassword(title, textAr) {
+      return new Promise((resolve) => {
+        const dlg = el('dialog', { className: 'task-dialog', attrs: { 'aria-label': title } });
+        const input = el('input', { attrs: { type: 'password', autocomplete: 'current-password', 'aria-label': 'كلمة المرور الرئيسية', required: '' } });
+        let value = null;
+        const ok = h.button('📡 أرسل', 'btn-primary', () => {
+          if (!input.value) return input.focus();
+          value = input.value;
+          dlg.close();
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') ok.click();
+        });
+        dlg.replaceChildren(el('h2', { text: title }), el('p', { className: 'small', text: textAr }), el('label', { text: 'كلمة المرور الرئيسية', children: [input] }), el('div', { className: 'card-actions', children: [ok, h.button('إلغاء', 'btn-ghost', () => dlg.close())] }));
+        dlg.addEventListener('close', () => {
+          dlg.remove();
+          resolve(value);
+        });
+        document.body.appendChild(dlg);
+        dlg.showModal();
+        input.focus();
+      });
+    }
+
+    /** 5.8.0: «📡 شغّل على الجهاز الآخر»: أمر موقّع بعد كلمة المرور */
+    async function startRemote(id, deviceName, btn) {
+      const pw = await askPassword('📡 التشغيل على «' + deviceName + '»', 'يصل أمر موقّع إلى «' + deviceName + '» فيشغّل المهمة هناك في نسخته من المشروع (يعدّل كوداً)، والخطوات تصلك في الغرفة. يجب أن يكون البرنامج يعمل عليه.');
+      if (!pw) return false;
+      if (btn) btn.disabled = true;
+      try {
+        const r = await h.api('/api/room/task/start', { id: id, masterPassword: pw });
+        h.toast(r.messageAr, r.ok ? 'ok' : 'error', 10000);
+        h.onTaskChanged();
+        return true;
+      } catch (err) {
+        h.toast('❌ ' + err.message, 'error', 10000);
         return false;
       } finally {
         if (btn) btn.disabled = false;
@@ -361,8 +405,9 @@
                 className: 'card-actions',
                 children: [
                   (t.status === 'ready' || t.status === 'stopped') && r.here ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary', (e) => startTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
-                  (t.status === 'ready' || t.status === 'stopped') && !r.here ? h.button('▶️ أكمل من هنا', 'btn-primary', (e) => continueTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
-                  t.status === 'running' && r.here ? h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                  (t.status === 'ready' || t.status === 'stopped') && !r.here ? h.button('📡 شغّل على «' + t.runDevice.name + '»', 'btn-primary', (e) => startRemote(t.id, t.runDevice.name, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                  (t.status === 'ready' || t.status === 'stopped') && !r.here && t.steps.length ? h.button('▶️ أكمل من هنا', 'btn-ghost', (e) => continueTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
+                  t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
                   t.status === 'done' && !t.merged ? h.button('🔀 ادمج في «' + (t.baseBranch || 'الرئيسي') + '»', 'btn-primary', (e) => mergeTaskUi(t.id, t.baseBranch, t.branch, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
                   t.status === 'done' && t.merged ? el('span', { className: 'small ok', text: '🔀 دُمجت في «' + t.baseBranch + '» (' + t.merged.commit.slice(0, 10) + ')' + (t.merged.pushed ? ' ورُفعت' : '') }) : null,
                 ],
@@ -423,6 +468,18 @@
       const approval = el('select', { attrs: { 'aria-label': 'الاعتماد' }, children: [el('option', { text: '✋ بعد الخطة وفي النهاية', attrs: { value: 'plan_and_final' } }), el('option', { text: '✋ في كل خطوة (أراجع كل شيء بنفسي)', attrs: { value: 'every_step' } })] });
       const retries = el('select', { attrs: { 'aria-label': 'الإعادة' }, children: [el('option', { text: 'مرة واحدة', attrs: { value: '1' } }), el('option', { text: 'مرتان', attrs: { value: '2' } })] });
       const device = el('select', { attrs: { 'aria-label': 'جهاز التنفيذ' }, children: opts.devices.map((d) => el('option', { text: (d.here ? '📍 ' : '🖥️ ') + d.name + (d.available ? '' : ' — ' + d.noteAr), attrs: Object.assign({ value: d.id }, d.available ? {} : { disabled: '' }) })) });
+      // 5.8.0: نماذج المنفّذ المحلي من جهاز التنفيذ نفسه (Ollama المكتبي حين تختاره)
+      const execLocalsFor = (id) => {
+        const d = opts.devices.find((x) => x.id === id);
+        if (!d || d.here) return locals;
+        return (d.ollamaModels || []).map((m) => ['local:this-ollama:' + m, '🦙 ' + m + ' · Ollama على «' + d.name + '»']);
+      };
+      device.addEventListener('change', () => {
+        const keep = exec.value;
+        const fresh = engineSelect('التنفيذ', keep, [], execLocalsFor(device.value));
+        exec.replaceChildren(...Array.from(fresh.options));
+        exec.value = Array.from(exec.options).some((o) => o.value === keep) ? keep : exec.options[0].value;
+      });
       const rolesBox = el('div', { className: 'form-grid', children: [el('label', { text: '📝 التخطيط', children: [plan] }), el('label', { text: '🔧 التنفيذ', children: [exec] }), el('label', { text: '🔍 المراجعة', children: [review] }), el('label', { text: '✅ التدقيق والخلاصة', children: [audit] }), el('label', { className: 'check span-2', children: [saveTeam, document.createTextNode(' احفظه فريقاً للمشروع')] })] });
       const syncTeam = () => {
         const custom = teamMode.value === 'task';
@@ -455,6 +512,8 @@
           // 5.6.0: على هذا الجهاز تبدأ فوراً بالتخطيط، وتُفتح لوحتها
           const here = opts.devices.some((x) => x.here && x.id === r.task.runDevice.id);
           if (here && (await startTask(r.task.id))) openTaskPanel(r.task.id);
+          // 5.8.0: على جهاز آخر: أمر موقّع بعد كلمة المرور
+          if (!here && (await startRemote(r.task.id, r.task.runDevice.name))) openTaskPanel(r.task.id);
         } catch (err) {
           if (err.data && err.data.needsDirtyChoice) showDirtyChoice(dirtyBox, err, submit, () => dlg.close());
           else h.toast('❌ ' + err.message, 'error');
@@ -476,7 +535,7 @@
         rolesBox,
         el('div', { className: 'form-grid', children: [el('label', { text: 'الاعتماد', children: [approval] }), el('label', { text: 'إن رفض المراجع يعيده إلى المنفّذ', children: [retries] }), el('label', { className: 'span-2', text: 'جهاز التنفيذ', children: [device] })] }),
         dirtyBox,
-        el('p', { className: 'small muted', text: 'تُنشأ المهمة في فرع خاص بها من الفرع الرئيسي (الذي لا يُمسّ)، ويبدأ الفريق بالتخطيط، ثم ينتظر اعتمادك للخطة قبل أي تعديل.' }),
+        el('p', { className: 'small muted', text: 'تُنشأ المهمة في فرع خاص بها من الفرع الرئيسي (الذي لا يُمسّ)، ويبدأ الفريق بالتخطيط، ثم ينتظر اعتمادك للخطة قبل أي تعديل. وعلى جهاز آخر: يصله أمر موقّع بعد كلمة المرور، فينشئ الفرع ويعمل هناك.' }),
         el('div', { className: 'card-actions', children: [start, h.button('إغلاق', 'btn-ghost', () => dlg.close())] })
       );
       dlg.addEventListener('close', () => dlg.remove());

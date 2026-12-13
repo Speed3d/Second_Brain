@@ -9,6 +9,8 @@
  *                 والموجّه لغيره، والمنتهي، والقادم من المستقبل (أكثر من دقيقتين)، والمكرر (nonce رآه من قبل).
  *               - كل ملف يُعالَج يُحذف (نُفّذ أو رُفض)، والنتيجة في سجل أوامر الجهاز (يظهر في حالته المشفّرة).
  *               - الأوامر الآن آمنة فقط: «measure» (قِس الآن) و «sync» (زامن الآن). الحساسة (قوة الكرت) في 5.10.0.
+ *               - 5.8.0: «task-run» يشغّل مهمة (أو يوقفها) على جهاز تنفيذها، ومعه معرّف المهمة والفعل (run أو stop) داخل التوقيع.
+ *                 يُرسَل بعد كلمة المرور الرئيسية على الجهاز المرسِل (بدء المهمة عن بُعد)، أو مع قرار القائد على خطوة.
  * ============================================================================
  */
 
@@ -21,9 +23,12 @@ import type { SealedData } from '../../shared/types.ts';
 import { verifySignature, type DeviceSigner } from './device-keys.ts';
 import { activeTrustFor, type TrustRecord } from './device-trust.ts';
 
-export const COMMAND_TYPES = ['measure', 'sync'] as const;
+export const COMMAND_TYPES = ['measure', 'sync', 'task-run'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
-export const COMMAND_LABELS_AR: Record<CommandType, string> = { measure: '📏 قِس الآن', sync: '🔄 زامن الآن' };
+export const COMMAND_LABELS_AR: Record<CommandType, string> = { measure: '📏 قِس الآن', sync: '🔄 زامن الآن', 'task-run': '🛠 شغّل مهمة' };
+/** 5.8.0: فعل أمر المهمة */
+export type TaskRunAction = 'run' | 'stop';
+const TASK_ID = /^W-[a-f0-9]{12}$/;
 export const COMMAND_TTL_MS = 5 * 60 * 1000;
 const FUTURE_SKEW_MS = 2 * 60 * 1000;
 const CK_INFO = Buffer.from('second-brain-device-commands-v1', 'utf-8');
@@ -37,6 +42,9 @@ export interface DeviceCommand {
   issuedAt: string;
   expiresAt: string;
   nonce: string;
+  /** 5.8.0: لأمر task-run وحده (داخل التوقيع) */
+  taskId?: string;
+  action?: TaskRunAction;
 }
 
 /** نتيجة أمر كما تُحفظ في سجل الجهاز المنفِّذ */
@@ -65,8 +73,9 @@ function commandsDir(syncRoot: string, deviceId: string): string {
 /**
  * Hint بالعربي: دالة إرسال أمر موقّع ومختوم إلى جهاز آخر. المخرجات: الأمر.
  */
-export function sendDeviceCommand(syncRoot: string, signer: DeviceSigner, ck: Buffer, to: string, type: CommandType, now: number = Date.now()): DeviceCommand {
+export function sendDeviceCommand(syncRoot: string, signer: DeviceSigner, ck: Buffer, to: string, type: CommandType, now: number = Date.now(), task?: { taskId: string; action: TaskRunAction }): DeviceCommand {
   if (!COMMAND_TYPES.includes(type)) throw new Error('أمر غير معروف.');
+  if (type === 'task-run' && (!task || !TASK_ID.test(task.taskId) || (task.action !== 'run' && task.action !== 'stop'))) throw new Error('أمر المهمة بلا مهمة صالحة.');
   if (to === signer.deviceId) throw new Error('هذا هو الجهاز نفسه: استعمل الزر هنا مباشرة.');
   const cmd: DeviceCommand = {
     id: `CMD-${crypto.randomBytes(8).toString('hex')}`,
@@ -76,6 +85,7 @@ export function sendDeviceCommand(syncRoot: string, signer: DeviceSigner, ck: Bu
     issuedAt: new Date(now).toISOString(),
     expiresAt: new Date(now + COMMAND_TTL_MS).toISOString(),
     nonce: crypto.randomBytes(16).toString('hex'),
+    ...(type === 'task-run' && task ? { taskId: task.taskId, action: task.action } : {}),
   };
   const signature = signer.sign(cmd);
   const sealed = sealWithKey(JSON.stringify({ cmd, signature }), ck);
@@ -121,6 +131,7 @@ export function checkCommandFile(raw: unknown, ck: Buffer | null, myId: string, 
   if (issued - now > FUTURE_SKEW_MS) return { ok: false, reason: 'future', cmd };
   if (typeof cmd.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(cmd.nonce) || seen[cmd.nonce]) return { ok: false, reason: 'replay', cmd };
   if (!COMMAND_TYPES.includes(cmd.type)) return { ok: false, reason: 'unknown-type', cmd };
+  if (cmd.type === 'task-run' && (typeof cmd.taskId !== 'string' || !TASK_ID.test(cmd.taskId) || (cmd.action !== 'run' && cmd.action !== 'stop'))) return { ok: false, reason: 'unknown-type', cmd };
   return { ok: true, cmd };
 }
 
@@ -145,7 +156,7 @@ export async function processDeviceCommands(
   ck: Buffer | null,
   trust: TrustRecord[],
   stateDir: string,
-  handlers: Record<CommandType, () => Promise<{ ok: boolean; messageAr: string }>>,
+  handlers: Record<CommandType, (cmd: DeviceCommand) => Promise<{ ok: boolean; messageAr: string }>>,
   now: number = Date.now()
 ): Promise<CommandLogEntry[]> {
   const dir = commandsDir(syncRoot, myId);
@@ -171,7 +182,7 @@ export async function processDeviceCommands(
     removePathSync(file, { force: true });
     let result: { ok: boolean; messageAr: string };
     try {
-      result = await handlers[checked.cmd.type]();
+      result = await handlers[checked.cmd.type](checked.cmd);
     } catch (err) {
       result = { ok: false, messageAr: `❌ ${err instanceof Error ? err.message : String(err)}` };
     }

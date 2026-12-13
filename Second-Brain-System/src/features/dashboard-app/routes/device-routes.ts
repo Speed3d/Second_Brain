@@ -95,7 +95,8 @@ export function getDeviceRoutes(): RouteDefinition[] {
       handler: ({ res, session, body }) => {
         const ctx = requireSyncCtx();
         const type = readString(body, 'type', 20) as CommandType;
-        if (!COMMAND_TYPES.includes(type)) throw new HttpError(400, 'أمر غير معروف.');
+        // 5.8.0: «task-run» لا يُرسَل من هنا: من غرفة المشروع وحدها (بكلمة المرور ومعرّف المهمة)
+        if (!COMMAND_TYPES.includes(type) || type === 'task-run') throw new HttpError(400, 'أمر غير معروف.');
         const cmd = run(() => sendCommandTo(ctx, session!.vault, readString(body, 'to', 80), type));
         sendJson(res, 200, { ok: true, id: cmd.id, messageAr: `📨 أُرسل «${COMMAND_LABELS_AR[type]}» موقّعاً. يصل عبر Drive خلال دقيقة أو أكثر، وصلاحيته 5 دقائق، ونتيجته في صفحة الجهاز.` });
       },

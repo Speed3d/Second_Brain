@@ -17,6 +17,8 @@
  *               - 5.6.0 (مدير العمل): POST /api/room/task/start { id, dirtyAction? }، و /api/room/task/decide { id, stepId, kind, noteAr }،
  *                        و /api/room/task/stop { id }، و GET /api/room/task?id= (الخطوات)، و GET /api/room/task/diff?id=&stepId=،
  *                        و GET /api/room/badges (شارة المشاريع: تنتظرك أو تعمل).
+ *               - 5.8.0: جهاز تنفيذ آخر: task/start بكلمة المرور (masterPassword) يرسل «task-run» موقّعاً، و task/decide و task/stop
+ *                        يرسلان الأمر مع القرار. و task-options يعرض الأجهزة الأخرى (تعمل، وفيها المشروع، ونماذج Ollama عليها).
  * ============================================================================
  */
 
@@ -37,7 +39,11 @@ import { cancelTask, createTask, DirtyRepoError, engineLabelAr, listTasks, roles
 import { continueHere, decideStep, isTaskRunning, mergeTask, recoverStaleTasks, startTask, stopTask, stripVerdictJson, type RunContext } from '../../workflow/task-runner.ts';
 import { ROLE_LABELS_AR } from '../../workflow/runners.ts';
 import { commitDiff } from '../../workflow/git-ops.ts';
-import { listModelSources } from '../../assistant/model-sources.ts';
+import { buildRunContext, requestRemoteRun } from '../../workflow/remote-run.ts';
+import { readDeviceStatuses } from '../../devices/device-status.ts';
+import { ONLINE_WINDOW_MS } from '../../devices/device-center.ts';
+import { deviceStatusKeyFor } from '../../sync/sync-service.ts';
+import { verifyMasterPassword } from '../../vault/vault-manager.ts';
 
 /** هذا الجهاز (معرّفه واسمه) */
 function thisDevice(): { id: string; name: string } {
@@ -79,20 +85,39 @@ function roomHandoff(tasks: TaskRecord[], deviceId: string) {
   };
 }
 
-/** سياق مدير العمل على هذا الجهاز (5.6.0): المفتاح، والمشروع، والجهاز، ومصادر النماذج المحلية لفريق المهمة بمفاتيحها */
+/** سياق مدير العمل على هذا الجهاز (5.6.0؛ 5.8.0: من remote-run.ts، المشترك مع التشغيل بأمر من جهاز آخر) */
 function runContext(session: RouteContext['session'], project: { id: string; name: string; path: string }, task?: TaskRecord): RunContext {
-  const config = loadSystemConfig();
-  const locals: Record<string, { baseUrl: string; token: string; model: string }> = {};
-  const engines = task ? Object.values(task.roles).filter((e) => e.startsWith('local:')) : [];
-  if (engines.length) {
-    const sources = listModelSources(config, session?.vault.secrets ?? []);
-    for (const engine of engines) {
-      const m = /^local:([^:]+):(.+)$/.exec(engine);
-      const src = m ? sources.find((x) => x.id === m[1]) : undefined;
-      if (src && m) locals[engine] = { baseUrl: src.url.replace(/\/+$/, ''), token: src.apiKey ?? '', model: m[2] };
-    }
+  return buildRunContext({ bk: bkOf(session), project, device: thisDevice(), secrets: session?.vault.secrets ?? [], task });
+}
+
+/** 5.8.0: مهمة جهاز تنفيذها غيره ← أمر موقّع إليه. المخرجات: رسالة، أو سبب التعذّر (القرار محفوظ في الحالتين) */
+function sendRun(session: RouteContext['session'], task: TaskRecord, action: 'run' | 'stop'): string {
+  try {
+    requestRemoteRun(session!.vault, task, action);
+    return action === 'stop' ? `📨 أُرسل أمر الإيقاف إلى «${task.runDevice.name}».` : `📨 أُرسل الأمر إلى «${task.runDevice.name}»: يبدأ خلال دقيقة أو أكثر، والخطوات تصلك في الغرفة.`;
+  } catch (err) {
+    return `⚠️ تعذّر إرسال الأمر إلى «${task.runDevice.name}»: ${err instanceof Error ? err.message : String(err)} «▶️ أكمل من هنا» يكملها على هذا الجهاز.`;
   }
-  return { bk: bkOf(session), projectPath: project.path, projectName: project.name, device: thisDevice(), locals, claudeCliPath: config.aiConfig.claudeCliPath || undefined };
+}
+
+/** 5.8.0: الأجهزة المعتمدة الأخرى للتنفيذ: يعمل الآن، وفيه المشروع، ونماذج Ollama عليه */
+function otherDevices(session: RouteContext['session'], projectId: string, meId: string) {
+  const ctx = buildSyncContext();
+  if (!ctx) return [];
+  const statuses = new Map(readDeviceStatuses(ctx.syncRoot, deviceStatusKeyFor(ctx, session?.vault)).map((d) => [d.deviceId, d]));
+  const now = Date.now();
+  return readTrust(ctx)
+    .filter((t) => !t.revokedAt && t.deviceId !== meId)
+    .map((t) => {
+      const st = statuses.get(t.deviceId);
+      const seen = Date.parse(st?.status?.lastSeenAt ?? st?.lastSeenAt ?? '');
+      const online = Number.isFinite(seen) && now - seen <= ONLINE_WINDOW_MS;
+      const proj = st?.status?.projects?.find((p) => p.id === projectId);
+      const version = String(st?.status?.runningVersion ?? st?.status?.appVersion ?? '');
+      const oldVersion = !version || version.localeCompare('5.8.0', undefined, { numeric: true }) < 0;
+      const noteAr = !online ? 'مطفأ الآن' : proj && !proj.present ? 'المشروع غير موجود عليه' : oldVersion ? `إصداره ${version || 'قديم'}: حدّثه إلى 5.8.0` : '';
+      return { id: t.deviceId, name: t.deviceName, available: !noteAr, noteAr, ollamaModels: (st?.status?.metrics?.ollama?.models ?? []).slice(0, 50) };
+    });
 }
 
 function taskOf(session: RouteContext['session'], id: string) {
@@ -210,9 +235,8 @@ export function getRoomRoutes(): RouteDefinition[] {
         const project = projectOf(query.get('projectId'));
         const data = readBridge(bkOf(session));
         const me = thisDevice();
-        const ctx = buildSyncContext();
-        // القرار 10: القائد يختار. والتشغيل على جهاز آخر معتمد يأتي في 5.8.0
-        const others = ctx ? readTrust(ctx).filter((t) => !t.revokedAt && t.deviceId !== me.id).map((t) => ({ id: t.deviceId, name: t.deviceName, available: false, noteAr: 'التشغيل عليه في 5.8.0' })) : [];
+        // القرار 10: القائد يختار. و 5.8.0: جهاز آخر معتمد يعمل وفيه المشروع
+        const others = otherDevices(session, project.id, me.id);
         sendJson(res, 200, { team: teamOf(data, project.id), devices: [{ id: me.id, name: me.name, available: true, here: true }, ...others], git: gitState(project.path) });
       },
     },
@@ -306,6 +330,14 @@ export function getRoomRoutes(): RouteDefinition[] {
       handler: ({ res, body, session }) => {
         const { task, project } = taskOf(session, readString(body, 'id', 20));
         const dirtyAction = body.dirtyAction === 'commit' || body.dirtyAction === 'stash' ? body.dirtyAction : null;
+        // 5.8.0: جهاز التنفيذ آخر ← أمر موقّع بعد كلمة المرور الرئيسية (يعدّل كوداً هناك)
+        if (task.runDevice.id !== thisDevice().id) {
+          if (task.status !== 'ready' && task.status !== 'stopped') throw new HttpError(400, task.status === 'waiting' ? 'المهمة تنتظر قرارك: اعتمد أو أعد.' : 'المهمة تعمل أو منتهية.');
+          if (!verifyMasterPassword(readString(body, 'masterPassword', 512), session!.vault.vaultFilePath)) throw new HttpError(400, 'كلمة المرور الرئيسية غير صحيحة: التشغيل على جهاز آخر يحتاجها.', { needsPassword: true });
+          const msg = sendRun(session, task, 'run');
+          sendJson(res, 200, { ok: !msg.startsWith('⚠️'), task: taskView(task), remote: true, messageAr: msg });
+          return;
+        }
         try {
           const t = startTask(runContext(session, project, task), task.id, dirtyAction);
           sendJson(res, 200, { ok: true, task: taskView(t), messageAr: `▶️ بدأ مدير العمل «${t.title}» على هذا الجهاز. ستصلك الخطوات في الغرفة، وتنبيه حين تنتظرك.` });
@@ -324,7 +356,9 @@ export function getRoomRoutes(): RouteDefinition[] {
         if (!kind) throw new HttpError(400, 'القرار غير صالح.');
         try {
           const t = decideStep(runContext(session, project, task), task.id, readString(body, 'stepId', 20), kind, readString(body, 'noteAr', 4000));
-          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: t.status === 'done' ? `✅ اكتملت «${t.title}».` : kind === 'approve' ? '✅ اعتمدتها، ويكمل مدير العمل.' : '↩️ أُعيدت بملاحظتك، ويكمل مدير العمل.' });
+          // 5.8.0: جهاز التنفيذ آخر ← يصله القرار أمراً فيكمل وحده
+          const remote = t.status !== 'done' && t.runDevice.id !== thisDevice().id ? ` ${sendRun(session, t, 'run')}` : '';
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: (t.status === 'done' ? `✅ اكتملت «${t.title}».` : kind === 'approve' ? '✅ اعتمدتها، ويكمل مدير العمل.' : '↩️ أُعيدت بملاحظتك، ويكمل مدير العمل.') + remote });
         } catch (err) {
           fail(err);
         }
@@ -336,6 +370,11 @@ export function getRoomRoutes(): RouteDefinition[] {
       ...commander,
       handler: async ({ res, body, session }) => {
         const { task, project } = taskOf(session, readString(body, 'id', 20));
+        if (task.runDevice.id !== thisDevice().id && task.status === 'running') {
+          const msg = sendRun(session, task, 'stop');
+          sendJson(res, 200, { ok: !msg.startsWith('⚠️'), messageAr: msg });
+          return;
+        }
         try {
           const t = await stopTask(runContext(session, project, task), task.id);
           sendJson(res, 200, { ok: true, messageAr: t ? `⏹️ أُوقفت «${t.title}». «▶️ أكمل» يعيدها حيث كانت.` : 'المهمة منتهية.' });
