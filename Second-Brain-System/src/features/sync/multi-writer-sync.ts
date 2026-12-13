@@ -1080,6 +1080,21 @@ const SIDE_FILE = / \(تعارض - [^()/]+ - \d{4}-\d{2}-\d{2}T\d{2}-\d{2}\)(\.[
 const PROJECT_DOC = /^obs:02-Projects\/([^/]+)\/0[1-6]-[^/]+\.md$/;
 const AUTO_START = '<!-- second-brain:auto:start -->';
 const AUTO_END = '<!-- second-brain:auto:end -->';
+/** قسم الملاحظات اليدوية الفارغ كما يكتبه obsidian-sync.ts (MANUAL_SECTION): وجوده وحده ليس نصاً كتبه القائد (5.6.4) */
+const MANUAL_TEMPLATE = ['## ✍️ ملاحظاتي اليدوية', '> اكتب هنا ما تشاء؛ هذا القسم لا يُستبدل أبداً عند التحديث التلقائي.'];
+
+function onlyTemplateOutside(text: string): boolean {
+  const start = text.indexOf(AUTO_START);
+  const end = text.indexOf(AUTO_END);
+  // سجل التحديثات التلقائي (05-Auto-Changelog) بلا علامات: عنوانه ثم مدخلات البرنامج وحدها
+  if (start < 0 && text.startsWith('# 🕒 سجل التحديثات التلقائي')) {
+    return text.split('\n').slice(1).every((line) => line.trim() === '' || /^\* \*\*\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\*\*$/.test(line.trim()) || /^ {2}\* /.test(line));
+  }
+  if (start < 0 || end < start) return false;
+  let outside = text.slice(0, start) + text.slice(end + AUTO_END.length);
+  for (const line of MANUAL_TEMPLATE) outside = outside.replace(line, '');
+  return outside.trim() === '';
+}
 
 /**
  * Hint بالعربي: 5.6.3 (ISS-078): مخلّفات المزامنة الآمن نقلها إلى السلة:
@@ -1094,6 +1109,9 @@ export function findSyncLeftovers(ctx: SyncContext, vault: UnlockedVault): { sid
   const staleDocs: string[] = [];
   const settings = readJsonFileSafe<{ watchedProjects?: Array<{ id?: string; name?: string }> }>(ctx.settingsPath, {});
   const projects = new Map((settings.watchedProjects ?? []).filter((p) => p && typeof p.id === 'string').map((p) => [p.id as string, p]));
+  // 5.6.4: معرّف المشروع مكتوب في وثيقة النظرة العامة وحدها، فيُعرف المجلد كله منها
+  const folderProject = new Map<string, string>();
+  const docs: Array<{ key: string; folder: string; text: string }> = [];
   for (const [key, content] of local) {
     if (!key.startsWith('obs:')) continue;
     if (SIDE_FILE.test(key) && !referenced.has(key)) {
@@ -1103,16 +1121,16 @@ export function findSyncLeftovers(ctx: SyncContext, vault: UnlockedVault): { sid
     const m = PROJECT_DOC.exec(key);
     if (!m) continue;
     const text = content.toString('utf8');
-    const start = text.indexOf(AUTO_START);
-    const end = text.indexOf(AUTO_END);
-    if (start < 0 || end < start) continue;
-    const outside = (text.slice(0, start) + text.slice(end + AUTO_END.length)).trim();
-    if (outside) continue;
+    docs.push({ key, folder: m[1], text });
     const id = /\*\*معرّف المشروع:\*\* `([^`]+)`/.exec(text)?.[1];
+    if (id) folderProject.set(m[1], id);
+  }
+  for (const d of docs) {
+    const id = folderProject.get(d.folder);
     const project = id ? projects.get(id) : undefined;
-    if (!project) continue;
+    if (!project || !onlyTemplateOutside(d.text)) continue;
     const expected = toSafeFileName(String(project.name ?? ''), toSafeFileName(String(project.id), 'project')).normalize('NFC');
-    if (m[1].normalize('NFC') !== expected) staleDocs.push(key);
+    if (d.folder.normalize('NFC') !== expected) staleDocs.push(d.key);
   }
   return { sideFiles: sideFiles.sort(), staleDocs: staleDocs.sort() };
 }

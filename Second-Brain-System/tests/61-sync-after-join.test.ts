@@ -231,17 +231,21 @@ export async function runSyncAfterJoinTests(): Promise<string[]> {
 
     // ===================== 6. تنظيف المخلّفات =====================
     writeFixtureFile(obs(A, 'Notes/clash (تعارض - Mac - 2026-12-13T17-55).md'), 'نسخة جانبية قديمة');
-    const auto = (id: string, extra = '') => `<!-- second-brain:auto:start -->\n# نظرة\n> **معرّف المشروع:** \`${id}\`\n<!-- second-brain:auto:end -->\n${extra}`;
+    // بصيغة الوثائق الحقيقية (5.6.4): قسم الملاحظات اليدوية الفارغ بعد الجزء الآلي، والمعرّف في النظرة العامة وحدها
+    const manual = '\n\n## ✍️ ملاحظاتي اليدوية\n\n> اكتب هنا ما تشاء؛ هذا القسم لا يُستبدل أبداً عند التحديث التلقائي.\n';
+    const auto = (id: string, extra = '') => `<!-- second-brain:auto:start -->\n# نظرة\n> **معرّف المشروع:** \`${id}\`\n<!-- second-brain:auto:end -->${manual}${extra}`;
     writeFixtureFile(obs(A, '02-Projects/App Old/01-Overview.md'), auto('app'));
-    writeFixtureFile(obs(A, '02-Projects/App Old/02-Run-And-Update.md'), auto('app'));
+    writeFixtureFile(obs(A, '02-Projects/App Old/02-Run-And-Update.md'), `<!-- second-brain:auto:start -->\n# التشغيل\ncd "F:\\App"\n<!-- second-brain:auto:end -->${manual}`);
+    writeFixtureFile(obs(A, '02-Projects/App Old/05-Auto-Changelog.md'), '# 🕒 سجل التحديثات التلقائي: App\n* **[2026-12-13 16:58]**\n  * commit جديد `639db13`.\n');
     writeFixtureFile(obs(A, '02-Projects/Kept/01-Overview.md'), auto('app', 'ملاحظة كتبها القائد'));
+    writeFixtureFile(obs(A, '02-Projects/Kept/05-Auto-Changelog.md'), '# 🕒 سجل التحديثات التلقائي: App\n* **[2026-12-13 16:58]**\n  * مدخل\nسطر كتبه القائد\n');
     writeFixtureFile(obs(A, '02-Projects/App/01-Overview.md'), auto('app'));
     cycle(A, vA);
     cycle(B, vB);
     const found = findSyncLeftovers(A, vA);
     assert.deepEqual(found.sideFiles, ['obs:Notes/clash (تعارض - Mac - 2026-12-13T17-55).md'], 'النسخة الجانبية اليتيمة');
-    assert.deepEqual(found.staleDocs, ['obs:02-Projects/App Old/01-Overview.md', 'obs:02-Projects/App Old/02-Run-And-Update.md'], 'ووثائق المشروع في المجلد القديم وحدها (لا المجلد الصحيح ولا ما فيه نص القائد)');
-    assert.equal(cleanSyncLeftovers(A, vA), 3);
+    assert.deepEqual(found.staleDocs, ['obs:02-Projects/App Old/01-Overview.md', 'obs:02-Projects/App Old/02-Run-And-Update.md', 'obs:02-Projects/App Old/05-Auto-Changelog.md'], 'ووثائق المشروع في المجلد القديم وحدها (لا المجلد الصحيح ولا ما فيه نص القائد)');
+    assert.equal(cleanSyncLeftovers(A, vA), 4);
     assert.equal(fs.existsSync(obs(A, '02-Projects/App Old')), false, 'والمجلد القديم الفارغ أُزيل');
     assert.ok(fs.existsSync(obs(A, '02-Projects/Kept/01-Overview.md')) && fs.existsSync(obs(A, '02-Projects/App/01-Overview.md')), 'وما سواه باقٍ');
     const pub = cycle(A, vA);
