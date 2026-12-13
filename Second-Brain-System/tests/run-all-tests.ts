@@ -72,6 +72,7 @@ import { runRoomMentionsTests } from './57-room-mentions.test.ts';
 import { runTaskTeamTests } from './58-task-team.test.ts';
 import { runWorkflowManagerTests } from './59-workflow-manager.test.ts';
 import { runDeviceJoinTests } from './60-device-join.test.ts';
+import { runSyncAfterJoinTests } from './61-sync-after-join.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -382,6 +383,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '60. اختبارات ربط جهاز جديد (الفحص بحالاته، والربط بكلمة المرور من أحدث نسخة كاملة على Drive، والخاطئة لا تكتب شيئاً، وهوية الجهاز والمزامنة، ولا ربط فوق خزنة، والفتح العادي بعده، والواجهة وتحذير الخزنة المنفصلة)',
       file: 'tests/60-device-join.test.ts',
       runner: runDeviceJoinTests,
+    },
+    {
+      name: '61. اختبارات المزامنة بعد ربط جهاز جديد (اللحاق قبل النشر، والدمج التلقائي للتنبيه والمصادقة الثنائية، وحماية الأرشيف الأكمل، وكشف الهوية المنسوخة، والحسم الجماعي، وتنظيف المخلّفات)',
+      file: 'tests/61-sync-after-join.test.ts',
+      runner: runSyncAfterJoinTests,
     },
   ];
 

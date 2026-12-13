@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { readRawSettings, setDeviceProjectPath, updateSystemSettings } from '../../../core/config-manager.ts';
-import { getSyncStatus, listHeldDeletes, listSyncConflicts, listSyncTrash, resolveSyncConflict, resolveSyncHeldDeletes, restoreSyncTrash, syncNow } from '../../sync/sync-service.ts';
+import { cleanSyncLeftoversNow, getSyncStatus, listHeldDeletes, listSyncConflicts, listSyncLeftovers, listSyncTrash, resolveAllSyncConflicts, resolveSyncConflict, resolveSyncHeldDeletes, restoreSyncTrash, syncNow } from '../../sync/sync-service.ts';
 import { HttpError, readString, sendJson, type RouteDefinition } from '../http-utils.ts';
 import { requireProject } from './project-routes.ts';
 import { assertSettingsAuth } from './state-routes.ts';
@@ -123,6 +123,36 @@ export function getSyncRoutes(): RouteDefinition[] {
         const choice = body.choice === 'other' ? 'other' : body.choice === 'keep' ? 'keep' : null;
         if (!id || !choice) throw new HttpError(400, 'حدد التعارض والقرار (keep أو other).');
         const result = failAs400(() => resolveSyncConflict(session!.vault, id, choice));
+        sendJson(res, 200, { ok: true, ...result, status: getSyncStatus() });
+      },
+    },
+    {
+      // 5.6.3: حسم الكل: keep = أبقِ المعتمدة الآن، أو device = اعتمد نسخة جهاز بعينه (الأسرار مستثناة دائماً)
+      method: 'POST',
+      path: '/api/sync/conflicts/resolve-all',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, body, session }) => {
+        const mode = body.mode === 'keep' ? ({ kind: 'keep' } as const) : body.mode === 'device' ? { kind: 'device' as const, device: readString(body, 'device', 120) } : null;
+        if (!mode || (mode.kind === 'device' && !mode.device)) throw new HttpError(400, 'حدد طريقة الحسم (keep، أو device مع اسم الجهاز).');
+        const result = failAs400(() => resolveAllSyncConflicts(session!.vault, mode));
+        sendJson(res, 200, { ok: true, ...result, status: getSyncStatus() });
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/sync/leftovers',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, session }) => sendJson(res, 200, failAs400(() => listSyncLeftovers(session!.vault))),
+    },
+    {
+      method: 'POST',
+      path: '/api/sync/leftovers/clean',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, session }) => {
+        const result = failAs400(() => cleanSyncLeftoversNow(session!.vault));
         sendJson(res, 200, { ok: true, ...result, status: getSyncStatus() });
       },
     },

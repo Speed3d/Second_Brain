@@ -20,7 +20,7 @@ import { describeRestartRequired, getRuntimeVersionStatus } from '../../core/run
 import { readJsonFileSafe, toSafeFileName, writeFileAtomic } from '../../shared/file-helpers.ts';
 import type { VaultSecretItem } from '../../shared/types.ts';
 import type { UnlockedVault } from '../vault/vault-manager.ts';
-import { LEGACY_LOCK_DEVICE_ID, lockLegacyClients, resolveConflict, resolveHeldDeletes, restoreFromTrash, runSyncCycle, type SyncCycleResult } from './multi-writer-sync.ts';
+import { cleanSyncLeftovers, findSyncLeftovers, LEGACY_LOCK_DEVICE_ID, lockLegacyClients, resolveAllConflicts, resolveConflict, resolveHeldDeletes, restoreFromTrash, runSyncCycle, type SyncCycleResult } from './multi-writer-sync.ts';
 import { recordKind } from './records.ts';
 import { buildSyncContext, describeSyncIoError, readDeviceInfo, readSyncSettings, type SyncContext } from './sync-context.ts';
 import { getLatestDeviceMetrics, measureNow } from '../devices/device-metrics.ts';
@@ -442,6 +442,40 @@ export function resolveSyncConflict(vault: UnlockedVault, id: string, choice: 'k
     resolveConflict(ctx, vault, id, choice);
     if (!describeRestartRequired()) runSyncCycle(ctx, vault);
     return { messageAr: choice === 'keep' ? '✅ بقيت النسخة الحالية، ونُقلت الأخرى إلى السلة 30 يوماً.' : '✅ اعتُمدت النسخة الأخرى، ونُقلت الحالية إلى السلة 30 يوماً.' };
+  });
+}
+
+/**
+ * Hint بالعربي: 5.6.3: حسم كل التعارضات دفعة واحدة (الأسرار مستثناة)، ثم دورة مزامنة لنشر القرار.
+ */
+export function resolveAllSyncConflicts(vault: UnlockedVault, mode: { kind: 'keep' } | { kind: 'device'; device: string }): { messageAr: string } {
+  return withSyncErrors(() => {
+    const ctx = requireCtx();
+    const r = resolveAllConflicts(ctx, vault, mode);
+    if (r.resolved && !describeRestartRequired()) runSyncCycle(ctx, vault);
+    const parts = [`✅ حُسم ${r.resolved} تعارضاً، والنسخ الأخرى في السلة 30 يوماً.`];
+    if (r.skippedSecrets) parts.push(`🔑 ${r.skippedSecrets} في الأسرار تبقى لقرارك واحداً واحداً.`);
+    if (r.untouched) parts.push(`${r.untouched} لا تخص هذا الجهاز بقيت مفتوحة.`);
+    return { messageAr: parts.join(' ') };
+  });
+}
+
+/**
+ * Hint بالعربي: 5.6.3: مخلّفات المزامنة (النسخ الجانبية القديمة، ووثائق مشروع مولّدة في مجلد قديم).
+ */
+export function listSyncLeftovers(vault: UnlockedVault): { sideFiles: string[]; staleDocs: string[] } {
+  const ctx = requireCtx();
+  const r = findSyncLeftovers(ctx, vault);
+  const strip = (k: string): string => k.slice('obs:'.length);
+  return { sideFiles: r.sideFiles.map(strip), staleDocs: r.staleDocs.map(strip) };
+}
+
+export function cleanSyncLeftoversNow(vault: UnlockedVault): { messageAr: string } {
+  return withSyncErrors(() => {
+    const ctx = requireCtx();
+    const n = cleanSyncLeftovers(ctx, vault);
+    if (n && !describeRestartRequired()) runSyncCycle(ctx, vault);
+    return { messageAr: n ? `🧹 نُقل ${n} ملفاً إلى السلة (30 يوماً)، وتُحذف من أجهزتك الأخرى بالمزامنة.` : 'لا مخلّفات للتنظيف.' };
   });
 }
 

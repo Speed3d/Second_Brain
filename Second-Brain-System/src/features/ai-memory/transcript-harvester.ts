@@ -158,6 +158,25 @@ export function removeSupersededArchive(previousOutFile: string, outFile: string
  * Hint بالعربي: دالة سحب وأرشفة المحادثات من كل الموصلات المفعّلة (تزايدياً).
  *               مع force = true تُعاد أرشفة كل الجلسات حتى غير المتغيرة.
  */
+/**
+ * Hint بالعربي: 5.6.3 (ISS-078): هل الأرشيف الموجود أكمل من نسخة الجلسة على هذا الحاسوب؟
+ *               أكثر رسائل ← نعم دائماً. وبالعدد نفسه ← نعم إن لم يؤرشفها هذا الحاسوب من قبل (فلا يعيد كتابة أرشيف جهاز آخر
+ *               بختم وقت جديد فقط، وهو ما كان يصنع تعارضاً).
+ */
+export function isArchiveAhead(outFile: string, messageCount: number, archivedHereBefore: boolean): boolean {
+  if (!fs.existsSync(outFile)) return false;
+  let head = '';
+  try {
+    head = fs.readFileSync(outFile, 'utf8').slice(0, 4000);
+  } catch {
+    return false;
+  }
+  const m = /\*\*عدد الرسائل:\*\* (\d+)/.exec(head);
+  if (!m) return false;
+  const existing = Number(m[1]);
+  return existing > messageCount || (existing === messageCount && !archivedHereBefore);
+}
+
 export function harvestLocalAITranscripts(options: { force?: boolean } = {}): HarvestResult {
   const config = loadSystemConfig();
   const statePath = getHarvestStatePath(config);
@@ -179,6 +198,12 @@ export function harvestLocalAITranscripts(options: { force?: boolean } = {}): Ha
         if (!session.messages.length) continue;
         const project = matchSessionToProject(session, config.watchedProjects);
         const outFile = resolveArchivePath(config, connector, session, project);
+        // 5.6.3 (ISS-078): نسخة أقدم من الجلسة على هذا الحاسوب (منسوخة) لا تكتب فوق أرشيف أكمل منها وصل بالمزامنة
+        if (!options.force && isArchiveAhead(outFile, session.messages.length, Boolean(previous))) {
+          state.sessions[key] = { modifiedMs: ref.modifiedMs, sizeBytes: ref.sizeBytes, outFile, archivedAt: previous?.archivedAt ?? formatTimestampIso() };
+          result.skippedUnchanged++;
+          continue;
+        }
         const { markdown, redactions } = renderSessionMarkdown(connector, session, project);
         writeTextFileSafe(outFile, markdown);
 

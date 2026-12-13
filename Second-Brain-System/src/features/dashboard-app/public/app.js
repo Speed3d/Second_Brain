@@ -279,6 +279,7 @@
       trashCard.dataset.bound = '1';
     }
     await loadSyncConflicts(s);
+    await loadSyncLeftovers(s);
     await loadSyncHeld(s);
 
     const form = $('[data-form="sync-settings"]');
@@ -303,6 +304,21 @@
       return;
     }
     $('#syncConflictsCount').textContent = String(r.conflicts.length);
+    // 5.6.3: الحسم الجماعي (الأسرار مستثناة دائماً)
+    const plain = r.conflicts.filter((c) => c.kind !== 'secret');
+    const devices = [...new Set(plain.map((c) => c.otherDevice))].sort();
+    const bulk = $('#syncConflictsBulk');
+    if (bulk) {
+      bulk.replaceChildren(
+        ...(plain.length > 1
+          ? [
+              el('button', { className: 'btn btn-primary btn-sm', text: '✅ أبقِ المعتمدة الآن في الكل', attrs: { type: 'button', 'data-action': 'sync-resolve-all', 'data-mode': 'keep' } }),
+              ...devices.map((d) => el('button', { className: 'btn btn-ghost btn-sm', text: '📲 اعتمد نسخة «' + d + '» في الكل', attrs: { type: 'button', 'data-action': 'sync-resolve-all', 'data-mode': 'device', 'data-device': d } })),
+              el('span', { className: 'small muted', text: 'الأسرار تُحسم واحداً واحداً.' }),
+            ]
+          : [])
+      );
+    }
     const kindAr = { edit: 'تعديلان مختلفان', secret: 'سرّ عُدّل على جهازين', 'delete-vs-edit': 'حُذف على جهاز وعُدّل على آخر' };
     $('#syncConflictsList').replaceChildren(
       ...r.conflicts.map((c) => {
@@ -326,6 +342,23 @@
         });
       })
     );
+  }
+
+  /** 5.6.3: مخلّفات التعارضات القديمة (نسخ جانبية، ووثائق مشروع في مجلد قديم) */
+  async function loadSyncLeftovers(s) {
+    const card = $('#syncLeftoversCard');
+    if (!card) return;
+    if (!s || !s.ready || !isCommander()) return showWhen(card, false);
+    let r;
+    try {
+      r = await api('/api/sync/leftovers');
+    } catch (err) {
+      return showWhen(card, false);
+    }
+    const files = [...(r.sideFiles || []), ...(r.staleDocs || [])];
+    showWhen(card, files.length > 0);
+    $('#syncLeftoversCount').textContent = String(files.length);
+    $('#syncLeftoversList').replaceChildren(...files.map((f) => el('li', { text: f })));
   }
 
   /** اسم مفهوم لنوع السجل في المزامنة */
@@ -4253,6 +4286,17 @@
       const other = b.dataset.choice === 'other';
       if (other && !window.confirm('ستُعتمد النسخة الأخرى، وتُنقل الحالية إلى السلة 30 يوماً. متابعة؟')) return;
       syncAction(b, '/api/sync/conflicts/resolve', { id: b.dataset.id, choice: b.dataset.choice });
+    },
+    'sync-resolve-all': (b) => {
+      const msg = b.dataset.mode === 'device'
+        ? 'ستُعتمد نسخة «' + b.dataset.device + '» في كل تعارض هو طرف فيه، والنسخ الأخرى إلى السلة 30 يوماً. الأسرار لا تُمسّ. متابعة؟'
+        : 'ستبقى النسخة المعتمدة الآن في كل التعارضات، والأخرى إلى السلة 30 يوماً. الأسرار لا تُمسّ. متابعة؟';
+      if (!window.confirm(msg)) return;
+      syncAction(b, '/api/sync/conflicts/resolve-all', { mode: b.dataset.mode, device: b.dataset.device || '' });
+    },
+    'sync-clean-leftovers': (b) => {
+      if (!window.confirm('تُنقل هذه الملفات إلى السلة 30 يوماً وتُحذف من أجهزتك الأخرى. متابعة؟')) return;
+      syncAction(b, '/api/sync/leftovers/clean');
     },
     'sync-restore': async (b) => {
       await syncAction(b, '/api/sync/trash/restore', { id: b.dataset.id });

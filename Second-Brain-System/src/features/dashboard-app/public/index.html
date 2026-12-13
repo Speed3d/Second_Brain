@@ -273,7 +273,15 @@
         <article class="card" data-commander-only data-shown-when="0" id="syncConflictsCard" hidden>
           <div class="card-head"><h2>⚠️ تعارضات تنتظر قرارك</h2><span class="badge warn" id="syncConflictsCount"></span></div>
           <p class="small muted">عُدّل الشيء نفسه على جهازين قبل أن يرى أحدهما تعديل الآخر. النسختان محفوظتان: اختر أيهما تبقى، والأخرى تذهب إلى السلة 30 يوماً. الأسرار لا تُحسم تلقائياً أبداً.</p>
+          <div class="card-actions" id="syncConflictsBulk"></div>
           <div id="syncConflictsList"></div>
+        </article>
+
+        <article class="card" data-commander-only data-shown-when="0" id="syncLeftoversCard" hidden>
+          <div class="card-head"><h2>🧹 مخلّفات تعارضات قديمة</h2><span class="badge" id="syncLeftoversCount"></span></div>
+          <p class="small muted">نسخ «(تعارض - …)» جانبية لم يعد يشير إليها تعارض، ووثائق مشروع مولّدة آلياً في مجلد باسم قديم. التنظيف ينقلها إلى السلة 30 يوماً ويحذفها من أجهزتك الأخرى.</p>
+          <details><summary class="small">عرض الملفات</summary><ul class="small mono" id="syncLeftoversList" dir="ltr"></ul></details>
+          <div class="card-actions"><button class="btn btn-primary btn-sm" type="button" data-action="sync-clean-leftovers">🧹 انقلها إلى السلة</button></div>
         </article>
 
         <details class="card" data-commander-only id="syncTrashCard">

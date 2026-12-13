@@ -26,6 +26,9 @@ import { hasMainDataKey, mergeVaultKeys, readVaultFile, vaultKeysOf, type Unlock
 import { hlcCompare, hlcParse, hlcReceive, hlcTick, hlcToString, type HlcStamp } from './hlc.ts';
 import { mergeTrust, validateTrustValue, type TrustRecord } from '../devices/device-trust.ts';
 import { mergeBridgeValues } from '../agent-bridge/bridge-merge.ts';
+import { autoMergeContent, hasAutoMerge } from './auto-merge.ts';
+import { checkDeviceHost, normalizeHost } from './device-host.ts';
+import * as os from 'node:os';
 import type { BridgeRecordKind } from '../agent-bridge/bridge-store.ts';
 import { applyRecordWrites, hashContent, isGeneratedProjectDoc, normalizeObsidianFileNames, OBSIDIAN_LOCAL_ONLY, readLocalRecords, recordKind, recordsFromLegacyEntries, type RecordMap, type RecordWrite } from './records.ts';
 import { importLatestSnapshot, packSharedState, readManifest, saveLocalBackup, type SharedEntries } from './snapshot-sync.ts';
@@ -147,6 +150,8 @@ interface ChangeBatchFile {
   /** ISS-028: صيغة السجلات (غيابها = 1، من 2.0.0–2.0.1) */
   changeFormat?: number;
   appVersion?: string;
+  /** 5.6.3 (ISS-078): اسم الحاسوب الذي كتب الدفعة، لكشف هوية جهاز منسوخة تعمل على حاسوبين */
+  host?: string;
   payload: SealedData;
 }
 
@@ -191,6 +196,8 @@ export interface SyncCycleOptions {
   appVersion?: string;
   /** للاختبارات: محاكاة جهاز قديم بلا حدّ أمان للحذف */
   unguardedPublishForTests?: boolean;
+  /** للاختبارات: اسم الحاسوب (بدل os.hostname) لكشف الهوية المنسوخة (ISS-078) */
+  hostname?: string;
 }
 
 function changesRoot(ctx: SyncContext): string {
@@ -391,6 +398,7 @@ export function publishLocalChanges(ctx: SyncContext, vault: UnlockedVault, inde
     count: changes.length,
     changeFormat: CHANGE_FORMAT,
     appVersion: readAppVersion(),
+    host: normalizeHost(os.hostname()),
     payload: sealWithKey(JSON.stringify(changes), vault.dataKey),
   };
   writeFileAtomic(path.join(myChangesDir(ctx), name), JSON.stringify(file));
@@ -557,6 +565,13 @@ export function mergeIncoming(
         }
         resolvedElsewhere.add(c.key);
         republish.delete(c.key);
+        // 5.6.3 (ISS-078): تعارض نشأ في هذه الدورة نفسها ثم حسمه الجهاز الآخر بدفعة لاحقة ← لا بطاقة ولا نسخة جانبية
+        for (let i = newConflicts.length - 1; i >= 0; i -= 1) {
+          if (newConflicts[i].key !== c.key) continue;
+          const side = newConflicts[i].sideFile;
+          if (side && writes.get(side) && !records[side]) writes.delete(side);
+          newConflicts.splice(i, 1);
+        }
         continue;
       }
 
@@ -643,6 +658,17 @@ export function mergeIncoming(
           const combined = Buffer.from(JSON.stringify(mergedValue), 'utf8');
           if (!combined.equals(localContent)) writes.set(c.key, combined);
           records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
+          continue;
+        }
+      }
+      if (hasAutoMerge(c.key) && incoming && localContent) {
+        // 5.6.3 (ISS-078): التنبيه المتكرر وحالة المصادقة الثنائية: دمج حتمي بدل بطاقة تعارض في كل مرة (auto-merge.ts).
+        // يُكتب المدموج، والبصمة تبقى بصمة الأحدث: إن اختلف المدموج عنه نشره هذا الجهاز في الدورة التالية.
+        const combined = autoMergeContent(c.key, localContent, incoming);
+        if (combined) {
+          if (!combined.equals(localContent)) writes.set(c.key, combined);
+          records[c.key] = incomingNewer ? { vv: merged, hlc: c.hlc, hash: c.hash! } : { ...rec, vv: merged };
+          resolvedElsewhere.add(c.key);
           continue;
         }
       }
@@ -860,6 +886,23 @@ export function bootstrapFromSnapshotV2(ctx: SyncContext, masterPassword: string
 
 // ===================== الدورة الكاملة =====================
 
+/**
+ * Hint بالعربي: 5.6.3 (ISS-078): هل في مجلد دفعات هذا الجهاز دفعة أحدث من آخر ما نشره، كتبها حاسوب آخر؟
+ *               (هوية منسوخة تعمل على حاسوبين). ترجع اسم ذلك الحاسوب، أو null. تقرأ رؤوس الدفعات الجديدة وحدها.
+ */
+export function foreignOwnBatches(ctx: SyncContext, index: SyncIndex, hostname: string = os.hostname()): string | null {
+  if (!index.lastBatch) return null;
+  const dir = myChangesDir(ctx);
+  if (!fs.existsSync(dir)) return null;
+  const me = normalizeHost(hostname);
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(BATCH_SUFFIX) || name <= index.lastBatch) continue;
+    const head = readSyncJson<{ host?: string }>(path.join(dir, name));
+    if (head?.host && head.host !== me) return head.host;
+  }
+  return null;
+}
+
 let cycleRunning = false;
 
 /**
@@ -897,17 +940,27 @@ export function runSyncCycle(ctx: SyncContext, vault: UnlockedVault, options: Sy
     if (minRequired && compareSemver(running, minRequired) < 0) {
       return { migrated, published: 0, applied: 0, conflicts: 0, skippedBatches: 0, compacted: false, warnings: [`⛔ هذا الجهاز (${running}) أقدم من الحدّ الأدنى للمزامنة (${minRequired}) الذي كتبه جهاز أحدث. حدّثه (git pull ثم أعد تشغيل الخادم)؛ المزامنة متوقفة هنا حتى ذلك (ISS-028).`] };
     }
+    // 5.6.3 (ISS-078): هوية جهاز منسوخة من حاسوب آخر (data\device.json) لا تزامن أبداً
+    const host = checkDeviceHost(ctx.dataDir, options.hostname);
+    if (host.copiedFrom) {
+      return { migrated, published: 0, applied: 0, conflicts: 0, skippedBatches: 0, compacted: false, warnings: [`⛔ هوية هذا الجهاز (data\\device.json) منسوخة من حاسوب آخر («${host.copiedFrom}»). المزامنة متوقفة هنا حتى لا يكتب حاسوبان بالهوية نفسها. انقل مجلد data\\ جانباً واربط هذا الجهاز من شاشة «🔗 اربط هذا الجهاز بأجهزتي» (ISS-078).`] };
+    }
+    const foreign = foreignOwnBatches(ctx, index, options.hostname);
+    if (foreign) warnings.push(`⚠️ في مجلد دفعات هذا الجهاز دفعة كتبها حاسوب آخر («${foreign}») بالهوية نفسها: هوية هذا الجهاز منسوخة هناك. أوقف البرنامج على ذلك الحاسوب وانقل مجلد data\\ فيه جانباً، ثم اربطه من شاشة «🔗 اربط هذا الجهاز بأجهزتي» (ISS-078).`);
     const canPublish = vault.unlockedBy === 'commander' && !options.skipPublish;
+    // 5.6.3 (ISS-078): جهاز أُقلع من نسخة كاملة ولم ينشر بعد: يلحق بما فاته أولاً، ثم ينشر.
+    // (النشر قبل الدمج جعل ملفات قديمة على الجهاز الجديد «تعديلات» تتعارض مع أيام من عمل الأجهزة الأخرى)
+    const catchUpFirst = index.origin.kind === 'bootstrap' && !index.lastBatch;
     let published = 0;
     try {
-      if (canPublish) {
+      if (canPublish && !catchUpFirst) {
         published = publishLocalChanges(ctx, vault, index, now, { unguardedForTests: options.unguardedPublishForTests });
         // الدفعة كُتبت على Drive ← يُحفظ الفهرس فوراً، فلا يُعاد نشرها إن فشل الدمج بعدها
         if (published) writeSyncIndex(ctx, index);
       }
       const merge = mergeIncoming(ctx, vault, index, { ...options, now, warnings });
       // النسخ الجانبية والسجلات المعاد نشرها بعد الدمج تُنشر في الدورة نفسها
-      if (canPublish && (merge.applied || (index.pendingRepublish ?? []).length)) published += publishLocalChanges(ctx, vault, index, now, { unguardedForTests: options.unguardedPublishForTests });
+      if (canPublish && (catchUpFirst || merge.applied || (index.pendingRepublish ?? []).length)) published += publishLocalChanges(ctx, vault, index, now, { unguardedForTests: options.unguardedPublishForTests });
       let compacted = false;
       if (canPublish) {
         const snaps = listSnapshotsV2(ctx);
@@ -976,6 +1029,122 @@ export function resolveConflict(ctx: SyncContext, vault: UnlockedVault, id: stri
     writeSyncIndex(ctx, index);
   }
   removeConflict(ctx, id);
+}
+
+/**
+ * Hint بالعربي: 5.6.3 (ISS-078): حسم كل التعارضات دفعة واحدة، والأسرار تُستثنى دائماً (تُحسم واحداً واحداً).
+ *   - keep: تبقى النسخة المعتمدة الآن في كل تعارض.
+ *   - device: تُعتمد نسخة جهاز بعينه في كل تعارض هو طرف فيه (وما لا يخصه يبقى مفتوحاً). إن تكرر السجل نفسه
+ *     فالنسخة الأحدث من ذلك الجهاز هي المعتمدة، والبقية إلى السلة.
+ */
+export function resolveAllConflicts(ctx: SyncContext, vault: UnlockedVault, mode: { kind: 'keep' } | { kind: 'device'; device: string }): { resolved: number; skippedSecrets: number; untouched: number } {
+  const all = listConflicts(ctx, vault.dataKey);
+  let skippedSecrets = 0;
+  let untouched = 0;
+  let resolved = 0;
+  const byKey = new Map<string, ConflictEntry[]>();
+  for (const c of all) {
+    if (c.kind === 'secret' || recordKind(c.key) === 'secret') {
+      skippedSecrets += 1;
+      continue;
+    }
+    if (mode.kind === 'device' && c.otherDevice !== mode.device) {
+      untouched += 1;
+      continue;
+    }
+    byKey.set(c.key, [...(byKey.get(c.key) ?? []), c]);
+  }
+  for (const list of byKey.values()) {
+    list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    if (mode.kind === 'keep') {
+      for (const c of list) {
+        resolveConflict(ctx, vault, c.id, 'keep');
+        resolved += 1;
+      }
+      continue;
+    }
+    // نسخة الجهاز معتمدة الآن في أحدث تعارض ← تبقى. وإلا تُعتمد النسخة الأخرى من أحدث تعارض.
+    const last = list[list.length - 1];
+    const takeOther = last.keptSide === 'local';
+    for (const c of list.slice(0, -1)) {
+      resolveConflict(ctx, vault, c.id, 'keep');
+      resolved += 1;
+    }
+    resolveConflict(ctx, vault, last.id, takeOther ? 'other' : 'keep');
+    resolved += 1;
+  }
+  return { resolved, skippedSecrets, untouched };
+}
+
+const SIDE_FILE = / \(تعارض - [^()/]+ - \d{4}-\d{2}-\d{2}T\d{2}-\d{2}\)(\.[^./]+)?$/;
+const PROJECT_DOC = /^obs:02-Projects\/([^/]+)\/0[1-6]-[^/]+\.md$/;
+const AUTO_START = '<!-- second-brain:auto:start -->';
+const AUTO_END = '<!-- second-brain:auto:end -->';
+
+/**
+ * Hint بالعربي: 5.6.3 (ISS-078): مخلّفات المزامنة الآمن نقلها إلى السلة:
+ *   - sideFiles: نسخ «(تعارض - …)» الجانبية في Obsidian التي لا يشير إليها تعارض مفتوح.
+ *   - staleDocs: وثائق مشروع مولّدة آلياً في مجلد لا يطابق اسم المشروع الحالي (ولّدها جهاز بإعدادات أخرى)،
+ *     وليس فيها أي نص كتبه القائد خارج الجزء الآلي.
+ */
+export function findSyncLeftovers(ctx: SyncContext, vault: UnlockedVault): { sideFiles: string[]; staleDocs: string[] } {
+  const local = readLocalRecords(ctx, vault);
+  const referenced = new Set(listConflicts(ctx, vault.dataKey).map((c) => c.sideFile).filter((x): x is string => Boolean(x)));
+  const sideFiles: string[] = [];
+  const staleDocs: string[] = [];
+  const settings = readJsonFileSafe<{ watchedProjects?: Array<{ id?: string; name?: string }> }>(ctx.settingsPath, {});
+  const projects = new Map((settings.watchedProjects ?? []).filter((p) => p && typeof p.id === 'string').map((p) => [p.id as string, p]));
+  for (const [key, content] of local) {
+    if (!key.startsWith('obs:')) continue;
+    if (SIDE_FILE.test(key) && !referenced.has(key)) {
+      sideFiles.push(key);
+      continue;
+    }
+    const m = PROJECT_DOC.exec(key);
+    if (!m) continue;
+    const text = content.toString('utf8');
+    const start = text.indexOf(AUTO_START);
+    const end = text.indexOf(AUTO_END);
+    if (start < 0 || end < start) continue;
+    const outside = (text.slice(0, start) + text.slice(end + AUTO_END.length)).trim();
+    if (outside) continue;
+    const id = /\*\*معرّف المشروع:\*\* `([^`]+)`/.exec(text)?.[1];
+    const project = id ? projects.get(id) : undefined;
+    if (!project) continue;
+    const expected = toSafeFileName(String(project.name ?? ''), toSafeFileName(String(project.id), 'project')).normalize('NFC');
+    if (m[1].normalize('NFC') !== expected) staleDocs.push(key);
+  }
+  return { sideFiles: sideFiles.sort(), staleDocs: staleDocs.sort() };
+}
+
+/**
+ * Hint بالعربي: نقل المخلّفات إلى السلة (30 يوماً) وحذفها من كل الأجهزة في الدورة التالية،
+ *               محسوبة «حذفاً أكّده القائد» فلا يوقفها حدّ أمان الحذف الجماعي (ISS-028).
+ */
+export function cleanSyncLeftovers(ctx: SyncContext, vault: UnlockedVault): number {
+  const { sideFiles, staleDocs } = findSyncLeftovers(ctx, vault);
+  const keys = [...sideFiles, ...staleDocs];
+  if (!keys.length) return 0;
+  const index = readSyncIndex(ctx);
+  const local = readLocalRecords(ctx, vault);
+  for (const key of keys) {
+    const content = local.get(key);
+    // سجل لم يُنشر بعد لا ظلّ له: يُنقل إلى السلة هنا (المنشور تنقله دورة النشر عند كشف الحذف)
+    if (content && !(index && index.records[key] && !index.records[key].deleted)) moveToTrash(ctx, vault.dataKey, key, content, `تنظيف: ${ctx.device.deviceName}`);
+  }
+  applyRecordWrites(ctx, vault, keys.map((key) => ({ key, content: null })));
+  for (const key of staleDocs) {
+    try {
+      fs.rmdirSync(path.dirname(path.join(ctx.obsidianDir, key.slice('obs:'.length))));
+    } catch {
+      // المجلد ليس فارغاً: يبقى
+    }
+  }
+  if (index) {
+    index.confirmedDeletes = [...new Set([...(index.confirmedDeletes ?? []), ...keys])];
+    writeSyncIndex(ctx, index);
+  }
+  return keys.length;
 }
 
 /**

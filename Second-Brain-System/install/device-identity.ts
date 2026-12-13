@@ -5,7 +5,7 @@
  * Hint بالعربي: يقرر ما يُفعل بملف data/device.json عند التثبيت:
  *               - غير موجود ← تُكتب هوية جديدة لهذا الجهاز.
  *               - موجود ولنفس نظام التشغيل ← يبقى كما هو.
- *               - موجود لنظام آخر (منقول من جهاز آخر) أو تالف ← يُنقل إلى نسخة احتياطية
+ *               - موجود لنظام آخر، أو لحاسوب آخر باسمه (host، 5.6.3 — ISS-078: مجلد data\ منسوخ)، أو تالف ← يُنقل إلى نسخة احتياطية
  *                 device.<النظام>.json.bak ثم تُكتب هوية جديدة. لا يُحذف أي شيء.
  *   node install/device-identity.ts --file <path> --platform macos|windows --name "<اسم>" [--preview]
  * ============================================================================
@@ -13,6 +13,7 @@
 
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,12 +24,19 @@ export interface DeviceIdentity {
   deviceName: string;
   platform: string;
   createdAt: string;
+  /** 5.6.3: اسم الحاسوب الذي أُنشئت عليه الهوية (يكشف النسخ إلى حاسوب آخر) */
+  host?: string;
+}
+
+/** اسم الحاسوب بصيغة ثابتة (نسخة من src/features/sync/device-host.ts، فالمثبّت لا يستورد من src) */
+function normalizeHost(name: string): string {
+  return String(name || '').trim().split('.')[0].toLowerCase();
 }
 
 export type DeviceIdentityPlan =
   | { kind: 'create' }
   | { kind: 'keep'; current: DeviceIdentity }
-  | { kind: 'replace'; reason: 'other-platform' | 'invalid'; current?: DeviceIdentity; backupFile: string };
+  | { kind: 'replace'; reason: 'other-platform' | 'other-host' | 'invalid'; current?: DeviceIdentity; backupFile: string };
 
 /**
  * Hint بالعربي: يقرأ الملف الحالي (إن وُجد) ويعيد null إن كان تالفاً أو ناقص الحقول.
@@ -57,10 +65,13 @@ function backupPathFor(file: string, label: string, now: Date): string {
 /**
  * Hint بالعربي: يحدد الإجراء دون تغيير أي شيء (يُستخدم في وضع المعاينة أيضاً).
  */
-export function planDeviceIdentity(file: string, platform: DevicePlatform, now: Date = new Date()): DeviceIdentityPlan {
+export function planDeviceIdentity(file: string, platform: DevicePlatform, now: Date = new Date(), hostname: string = os.hostname()): DeviceIdentityPlan {
   if (!fs.existsSync(file)) return { kind: 'create' };
   const current = readIdentity(file);
   if (!current) return { kind: 'replace', reason: 'invalid', backupFile: backupPathFor(file, 'invalid', now) };
+  if (current.host && normalizeHost(current.host) !== normalizeHost(hostname)) {
+    return { kind: 'replace', reason: 'other-host', current, backupFile: backupPathFor(file, `host-${normalizeHost(current.host)}`, now) };
+  }
   if (current.platform === platform) return { kind: 'keep', current };
   return { kind: 'replace', reason: 'other-platform', current, backupFile: backupPathFor(file, current.platform, now) };
 }
@@ -73,12 +84,13 @@ export function applyDeviceIdentity(
   platform: DevicePlatform,
   deviceName: string,
   now: Date = new Date(),
+  hostname: string = os.hostname(),
 ): { plan: DeviceIdentityPlan; identity: DeviceIdentity } {
-  const plan = planDeviceIdentity(file, platform, now);
+  const plan = planDeviceIdentity(file, platform, now, hostname);
   if (plan.kind === 'keep') return { plan, identity: plan.current };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (plan.kind === 'replace') fs.renameSync(file, plan.backupFile);
-  const identity: DeviceIdentity = { deviceId: crypto.randomUUID(), deviceName, platform, createdAt: now.toISOString() };
+  const identity: DeviceIdentity = { deviceId: crypto.randomUUID(), deviceName, platform, createdAt: now.toISOString(), host: normalizeHost(hostname) };
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(identity, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, file);
@@ -98,7 +110,9 @@ export function describePlan(plan: DeviceIdentityPlan, deviceName: string, previ
     case 'replace': {
       const why = plan.reason === 'invalid'
         ? 'الملف الحالي تالف'
-        : `الملف الحالي لجهاز آخر «${plan.current?.deviceName}» بنظام ${plan.current?.platform}`;
+        : plan.reason === 'other-host'
+          ? `الملف الحالي منسوخ من حاسوب آخر «${plan.current?.host}» (مجلد data منسوخ)`
+          : `الملف الحالي لجهاز آخر «${plan.current?.deviceName}» بنظام ${plan.current?.platform}`;
       const moved = preview ? 'سيُنقل' : 'نُقل';
       return `⚠ هوية الجهاز: ${why}؛ ${moved} إلى ${path.basename(plan.backupFile)} و${will} ملف جديد باسم «${deviceName}»`;
     }

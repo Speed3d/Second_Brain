@@ -44,7 +44,7 @@ function platformOf(): 'windows' | 'macos' | 'linux' {
 }
 
 function createDeviceIdentity(now: Date): DeviceInfo {
-  const identity = { deviceId: crypto.randomUUID(), deviceName: os.hostname(), platform: platformOf(), createdAt: now.toISOString() };
+  const identity = { deviceId: crypto.randomUUID(), deviceName: os.hostname(), platform: platformOf(), createdAt: now.toISOString(), host: os.hostname().trim().split('.')[0].toLowerCase() };
   fs.mkdirSync(dataDir(), { recursive: true });
   writeFileAtomic(path.join(dataDir(), 'device.json'), JSON.stringify(identity, null, 2) + '\n');
   return { deviceId: identity.deviceId, deviceName: identity.deviceName, platform: identity.platform };
