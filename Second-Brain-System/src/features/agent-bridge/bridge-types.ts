@@ -376,6 +376,114 @@ export function validatePost(v: unknown): PostRecord {
   };
 }
 
+// ===================== 5.5.0: المهمة والفريق (docs/21 الأقسام 3 و 4.2 و 8) =====================
+
+export const TASK_ID = /^W-[a-f0-9]{12}$/;
+const PROJECT = /^[A-Za-z0-9_-]{1,120}$/;
+/** محرّك دور: claude أو antigravity أو local:<مصدر>:<نموذج> (من «🧩 مصادر النماذج») */
+export const ENGINE = /^(claude|antigravity|local:[a-z0-9][a-z0-9-]{1,39}:[\w.:/@+-]{1,160})$/;
+export const TASK_STATUSES = ['ready', 'running', 'waiting', 'stopped', 'done', 'cancelled'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const TASK_STATUS_LABELS_AR: Record<TaskStatus, string> = {
+  ready: '🟢 جاهزة للتشغيل',
+  running: '⚙️ تعمل',
+  waiting: '✋ تنتظر اعتمادك',
+  stopped: '⏸️ متوقفة',
+  done: '✅ مكتملة',
+  cancelled: '✖️ ملغاة',
+};
+
+/** أدوار الفريق: المراجعة اختيارية (none)، والتدقيق قد يكون الاثنين معاً (both) */
+export interface TeamRoles {
+  plan: string;
+  execute: string;
+  review: string;
+  audit: string;
+}
+
+/** فريق المشروع الافتراضي (معرّفه معرّف المشروع) */
+export interface TeamRecord {
+  id: string;
+  roles: TeamRoles;
+  updatedAt: string;
+}
+
+/** المهمة. الخطوات و«أين وصلنا» يكتبها مدير العمل (5.6.0 – 5.7.0) */
+export interface TaskRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  goal: string;
+  roles: TeamRoles;
+  /** هل الفريق فريق المشروع (true) أم خاص بهذه المهمة */
+  projectTeam: boolean;
+  approvalMode: 'plan_and_final' | 'every_step';
+  /** مرات إعادة التنفيذ إن رفض المراجع (1 أو 2) */
+  retries: 1 | 2;
+  runDevice: { id: string; name: string };
+  /** فرع المهمة في مستودع المشروع (فارغ إن لم يُنشأ بعد، مثل التشغيل على جهاز آخر) */
+  branch: string;
+  baseBranch: string;
+  status: TaskStatus;
+  statusNoteAr: string;
+  steps: unknown[];
+  handoff: { summaryAr: string; at: string } | null;
+  createdOn: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function validateRoles(v: unknown): TeamRoles {
+  const o = obj(v, 'أدوار الفريق');
+  const engine = (x: unknown, what: string, extra: string[] = []): string => {
+    if (typeof x === 'string' && (extra.includes(x) || ENGINE.test(x))) return x;
+    throw new Error(`${what}: اختيار غير صالح.`);
+  };
+  return {
+    plan: engine(o.plan, 'التخطيط'),
+    execute: engine(o.execute, 'التنفيذ'),
+    review: engine(o.review, 'المراجعة', ['none']),
+    audit: engine(o.audit, 'التدقيق', ['both']),
+  };
+}
+
+export function validateTeam(v: unknown): TeamRecord {
+  const o = obj(v, 'فريق المشروع');
+  if (typeof o.id !== 'string' || !PROJECT.test(o.id)) throw new Error('مشروع الفريق غير صالح.');
+  return { id: o.id, roles: validateRoles(o.roles), updatedAt: iso(o.updatedAt, 'التحديث') };
+}
+
+export function validateTask(v: unknown): TaskRecord {
+  const o = obj(v, 'المهمة');
+  if (typeof o.id !== 'string' || !TASK_ID.test(o.id)) throw new Error('معرّف المهمة غير صالح.');
+  if (typeof o.projectId !== 'string' || !PROJECT.test(o.projectId)) throw new Error('مشروع المهمة غير صالح.');
+  const dev = obj(o.runDevice, 'جهاز التنفيذ');
+  const branch = typeof o.branch === 'string' ? o.branch : '';
+  if (branch && !/^sb\/[a-z0-9][a-z0-9-]{0,60}$/.test(branch)) throw new Error('فرع المهمة غير صالح.');
+  const base = typeof o.baseBranch === 'string' ? o.baseBranch.slice(0, 200) : '';
+  const h = o.handoff === null || o.handoff === undefined ? null : obj(o.handoff, 'أين وصلنا');
+  return {
+    id: o.id,
+    projectId: o.projectId,
+    title: text(o.title, 'عنوان المهمة', LIMITS.title, true),
+    goal: text(o.goal, 'هدف المهمة', LIMITS.body),
+    roles: validateRoles(o.roles),
+    projectTeam: o.projectTeam === true,
+    approvalMode: oneOf(o.approvalMode, ['plan_and_final', 'every_step'] as const, 'نمط الاعتماد'),
+    retries: o.retries === 2 ? 2 : 1,
+    runDevice: { id: text(dev.id, 'معرّف الجهاز', 80, true), name: text(dev.name, 'اسم الجهاز', LIMITS.device) },
+    branch,
+    baseBranch: base,
+    status: oneOf(o.status, TASK_STATUSES, 'حالة المهمة'),
+    statusNoteAr: text(o.statusNoteAr, 'ملاحظة الحالة', LIMITS.note),
+    steps: Array.isArray(o.steps) ? o.steps.slice(0, 200) : [],
+    handoff: h ? { summaryAr: text(h.summaryAr, 'أين وصلنا', LIMITS.body), at: iso(h.at, 'وقت الخلاصة') } : null,
+    createdOn: text(o.createdOn, 'الجهاز المنشئ', LIMITS.device),
+    createdAt: iso(o.createdAt, 'الإنشاء'),
+    updatedAt: iso(o.updatedAt, 'التحديث'),
+  };
+}
+
 export function charterIdFor(threadId: string, version: number): string {
   return `C-${threadId.slice(2)}-v${version}`;
 }

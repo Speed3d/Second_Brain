@@ -112,7 +112,7 @@ export async function runProjectRoomTests(): Promise<string[]> {
     passedChecks.push('اختبار الأرشيف (خيوط الجسر القديمة وجولاتها في غرفة مشروعها وحده) وملخص الغرف النشطة بنجاح.');
 
     // ===================== 3. المزامنة بين جهازين =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '5.4.0', 'الحد الأدنى 5.4.0: نوع post يرفضه كود 5.3.x');
+    assert.ok(MIN_SYNC_APP_VERSION.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0) >= 5004000, 'الحد الأدنى 5.4.0 على الأقل: نوع post يرفضه كود 5.3.x');
     const live = fs.readFileSync(path.join(getSystemRootDir(), 'src', 'features', 'devices', 'bridge-live.ts'), 'utf-8');
     assert.match(live, /const KINDS: BridgeRecordKind\[\] = \[[^\]]*'post'/, 'قناة الجسر والخزنة مقفلة تحمل رسائل الغرفة');
     const syncRoot = path.join(base, 'Drive', 'Second-Brain-Sync');

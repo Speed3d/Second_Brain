@@ -69,6 +69,7 @@ import { runModelSourcesTests } from './54-model-sources.test.ts';
 import { runBridgeSimpleTests } from './55-bridge-simple.test.ts';
 import { runProjectRoomTests } from './56-project-room.test.ts';
 import { runRoomMentionsTests } from './57-room-mentions.test.ts';
+import { runTaskTeamTests } from './58-task-team.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -364,6 +365,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '57. اختبارات @ في غرفة المشروع (تحليل الذكر بالمعرّف المسجّل و«@الكل»، وقائمة @ بالمفعّلين، و mentionsYou للوكيل وعدّه في أداة MCP، والواجهة بلا HTML ومستمع الالتقاط قبل Enter)',
       file: 'tests/57-room-mentions.test.ts',
       runner: runRoomMentionsTests,
+    },
+    {
+      name: '58. اختبارات المهمة والفريق (الأدوار والمهمة والدمج، و Git في مستودعات مؤقتة: التغييرات غير المودَعة وخياراها والفرع والرئيسي لا يُمسّ، وفريق المشروع وتجاوزه، والمسارات بـ 409 ثم الإنشاء، والمزامنة بين جهازين)',
+      file: 'tests/58-task-team.test.ts',
+      runner: runTaskTeamTests,
     },
   ];
 

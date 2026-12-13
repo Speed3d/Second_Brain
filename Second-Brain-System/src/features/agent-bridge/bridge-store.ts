@@ -25,7 +25,11 @@ import {
   validateMessage,
   validateThread,
   validatePost,
+  validateTask,
+  validateTeam,
   type PostRecord,
+  type TaskRecord,
+  type TeamRecord,
   type AgentRecord,
   type CharterRecord,
   type MessageRecord,
@@ -35,14 +39,14 @@ import {
 const BK_INFO = Buffer.from('second-brain/agent-bridge/v1');
 const FILE_FORMAT = 'second-brain-agent-bridge';
 
-export type BridgeRecordKind = 'agent' | 'thread' | 'charter' | 'message' | 'post';
-const SUBDIR: Record<BridgeRecordKind, string> = { agent: 'agents', thread: 'threads', charter: 'charters', message: 'messages', post: 'room-posts' };
+export type BridgeRecordKind = 'agent' | 'thread' | 'charter' | 'message' | 'post' | 'task' | 'team';
+const SUBDIR: Record<BridgeRecordKind, string> = { agent: 'agents', thread: 'threads', charter: 'charters', message: 'messages', post: 'room-posts', task: 'tasks', team: 'teams' };
 
 /** أسماء الملفات المسموحة (للسرد وللنسخ الاحتياطية) */
-export const BRIDGE_FILE = /^(A-[a-z0-9][a-z0-9-]{1,39}|T-[a-f0-9]{12}|C-[a-f0-9]{12}-v[0-9]{1,4}|M-[a-f0-9]{16}|P-[a-f0-9]{16})\.enc\.json$/;
-const KIND_PREFIX: Record<BridgeRecordKind, string> = { agent: 'A-', thread: 'T-', charter: 'C-', message: 'M-', post: 'P-' };
+export const BRIDGE_FILE = /^(A-[a-z0-9][a-z0-9-]{1,39}|T-[a-f0-9]{12}|C-[a-f0-9]{12}-v[0-9]{1,4}|M-[a-f0-9]{16}|P-[a-f0-9]{16}|W-[a-f0-9]{12}|G-[A-Za-z0-9_-]{1,120})\.enc\.json$/;
+const KIND_PREFIX: Record<BridgeRecordKind, string> = { agent: 'A-', thread: 'T-', charter: 'C-', message: 'M-', post: 'P-', task: 'W-', team: 'G-' };
 
-type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord;
+type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord | TaskRecord | TeamRecord;
 
 interface BridgeFile {
   format: typeof FILE_FORMAT;
@@ -58,6 +62,9 @@ export interface BridgeData {
   messages: Map<string, MessageRecord>;
   /** 5.4.0: رسائل غرف المشاريع */
   posts: Map<string, PostRecord>;
+  /** 5.5.0: المهام وفِرق المشاريع */
+  tasks: Map<string, TaskRecord>;
+  teams: Map<string, TeamRecord>;
   unreadable: number;
 }
 
@@ -77,7 +84,7 @@ export function resolveBridgeDir(): string {
 }
 
 function fileIdOf(kind: BridgeRecordKind, id: string): string {
-  return kind === 'agent' ? `A-${id}` : id;
+  return kind === 'agent' ? `A-${id}` : kind === 'team' ? `G-${id}` : id;
 }
 
 function fileFor(dir: string, kind: BridgeRecordKind, id: string): string {
@@ -91,6 +98,8 @@ function validate(kind: BridgeRecordKind, value: unknown): BridgeValue {
   if (kind === 'thread') return validateThread(value);
   if (kind === 'charter') return validateCharter(value);
   if (kind === 'post') return validatePost(value);
+  if (kind === 'task') return validateTask(value);
+  if (kind === 'team') return validateTeam(value);
   return validateMessage(value);
 }
 
@@ -111,7 +120,7 @@ export function writeBridgeRecord<T extends BridgeValue>(bk: Buffer, kind: Bridg
  */
 export function listBridgeFiles(dir: string = resolveBridgeDir()): Array<{ kind: BridgeRecordKind; fileId: string; file: string }> {
   const out: Array<{ kind: BridgeRecordKind; fileId: string; file: string }> = [];
-  for (const kind of ['agent', 'thread', 'charter', 'message', 'post'] as const) {
+  for (const kind of ['agent', 'thread', 'charter', 'message', 'post', 'task', 'team'] as const) {
     const sub = path.join(dir, SUBDIR[kind]);
     if (!fs.existsSync(sub)) continue;
     for (const name of fs.readdirSync(sub)) {
@@ -126,7 +135,7 @@ export function listBridgeFiles(dir: string = resolveBridgeDir()): Array<{ kind:
  * Hint بالعربي: قراءة الجسر كله بمفتاحه. ملف لا يُفتح يُعدّ ولا يُسقط القراءة.
  */
 export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): BridgeData {
-  const data: BridgeData = { agents: new Map(), threads: new Map(), charters: new Map(), messages: new Map(), posts: new Map(), unreadable: 0 };
+  const data: BridgeData = { agents: new Map(), threads: new Map(), charters: new Map(), messages: new Map(), posts: new Map(), tasks: new Map(), teams: new Map(), unreadable: 0 };
   for (const f of listBridgeFiles(dir)) {
     try {
       const file = JSON.parse(fs.readFileSync(f.file, 'utf8')) as Partial<BridgeFile>;
@@ -137,6 +146,8 @@ export function readBridge(bk: Buffer, dir: string = resolveBridgeDir()): Bridge
       else if (f.kind === 'thread') data.threads.set(value.id, value as ThreadRecord);
       else if (f.kind === 'charter') data.charters.set(value.id, value as CharterRecord);
       else if (f.kind === 'post') data.posts.set(value.id, value as PostRecord);
+      else if (f.kind === 'task') data.tasks.set(value.id, value as TaskRecord);
+      else if (f.kind === 'team') data.teams.set(value.id, value as TeamRecord);
       else data.messages.set(value.id, value as MessageRecord);
     } catch {
       data.unreadable += 1;

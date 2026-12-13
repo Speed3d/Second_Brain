@@ -171,7 +171,7 @@ node src/tools/code-registry-scanner.ts
 node tests/run-all-tests.ts
 ```
 
-**313 فحصاً دائماً في 57 حزمة** (حتى 5.4.1). منها اختبار للتعافي من الكوارث يحاكي التشغيل على جهاز جديد من البداية للنهاية، ومزامنة ثلاثة أجهزة، ومصادق Passkey برمجي حقيقي، ومتجهات RFC للمصادقة الثنائية، وقارئ عكسي للباركود. تعمل في مجلد مؤقت معزول، ولا تلمس بياناتك الحقيقية، ولا تتصل بأي خدمة خارجية (تُحاكى بخوادم وهمية محلية). النتائج تُكتب في `docs/05-TESTS-ARCHIVE-REPORT.md`.
+**318 فحصاً دائماً في 58 حزمة** (حتى 5.5.0). منها اختبار للتعافي من الكوارث يحاكي التشغيل على جهاز جديد من البداية للنهاية، ومزامنة ثلاثة أجهزة، ومصادق Passkey برمجي حقيقي، ومتجهات RFC للمصادقة الثنائية، وقارئ عكسي للباركود. تعمل في مجلد مؤقت معزول، ولا تلمس بياناتك الحقيقية، ولا تتصل بأي خدمة خارجية (تُحاكى بخوادم وهمية محلية). النتائج تُكتب في `docs/05-TESTS-ARCHIVE-REPORT.md`.
 
 ---
 
@@ -201,7 +201,7 @@ node tests/run-all-tests.ts
 | [`docs/15-PASSKEYS-MEASUREMENT-HANDOFF.md`](./docs/15-PASSKEYS-MEASUREMENT-HANDOFF.md) | تسليم قياس Passkeys و PRF على الجهازين (مكتمل) |
 | [`docs/16-PHASE-2-VERIFICATION-CHECKLIST.md`](./docs/16-PHASE-2-VERIFICATION-CHECKLIST.md) | قائمة التحقق للمرحلة 2 على الجهازين (مكتملة) |
 | [`docs/20-MAC-ANTIGRAVITY-HANDOFF.md`](./docs/20-MAC-ANTIGRAVITY-HANDOFF.md) | تسليم الماك: مزوّد Antigravity لا يسجّل الدخول هناك، والقياس والحلول المرشّحة (4.9.1) |
-| [`docs/21-PROJECT-ROOM-AND-WORKFLOW.md`](./docs/21-PROJECT-ROOM-AND-WORKFLOW.md) | تصميم «غرفة المشروع ومدير العمل» بدل جسر الوكلاء (5.3.1، معتمدة) |
+| [`docs/21-PROJECT-ROOM-AND-WORKFLOW.md`](./docs/21-PROJECT-ROOM-AND-WORKFLOW.md) | تصميم «غرفة المشروع ومدير العمل» بدل جسر الوكلاء (5.3.1، معتمدة؛ الغرفة 5.4.x، والمهمة والفريق 5.5.0) |
 | [`docs/11-IDEAS-DISCUSSION-DECISIONS.md`](./docs/11-IDEAS-DISCUSSION-DECISIONS.md) | قرارات نقاش الأفكار الجديدة (المزامنة متعددة الكتابة، والأمان، والمعرفة، والأتمتة، والأجهزة، و«سندس»، و Android)، وأساس خطة التنفيذ القادمة |
 | [`CHANGELOG.md`](./CHANGELOG.md) | سجل الإصدارات: ما الجديد في كل إصدار |
 

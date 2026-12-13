@@ -652,3 +652,10 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .mention-menu li[aria-selected="true"], .mention-menu li:hover { background: var(--cyan-soft); }
 .mention-menu .mono { direction: ltr; unicode-bidi: isolate; font-size: 0.8rem; color: var(--muted); }
 .mention { color: var(--cyan); font-weight: 600; unicode-bidi: isolate; }
+
+/* 5.5.0: نافذة المهمة */
+.task-dialog { width: min(640px, 94vw); background: var(--bg-elev); color: inherit; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.task-dialog label { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.task-dialog label.check { flex-direction: row; align-items: center; }
+.task-dialog .dirty-box { border-color: var(--amber); }
+.task-dialog .warn { color: var(--amber); }

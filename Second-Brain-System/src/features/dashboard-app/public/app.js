@@ -1594,6 +1594,9 @@
           state.conversationsMode = 'commander';
           loadConversation(id);
         },
+        api: api,
+        toast: toast,
+        onTaskChanged: () => refreshRoomTop(),
       });
     }
     return room.view;
@@ -1649,6 +1652,7 @@
     $('.command-grid').classList.add('is-room');
     showWhen($('#roomTop'), true);
     showWhen($('#roomSide'), true);
+    showWhen($('#roomTaskBtn'), true);
     if (roomView()) roomView().render(d);
     $('#chatLog').replaceChildren();
     if (!d.posts.length) $('#chatLog').appendChild(el('p', { className: 'chat-empty muted', text: 'الغرفة فارغة. اكتب سؤالك للمساعد عن هذا المشروع، أو ابدأ بـ @ لتكتب للوكلاء.' }));
@@ -1670,6 +1674,7 @@
     $('.command-grid').classList.remove('is-room');
     showWhen($('#roomTop'), false);
     showWhen($('#roomSide'), false);
+    showWhen($('#roomTaskBtn'), false);
     $('#chatTitle').textContent = 'المحادثة';
     clearChat('commander');
   }
@@ -1810,6 +1815,18 @@
       e.stopPropagation();
       closeMentionMenu();
     }
+  }
+
+  /** 5.5.0: بعد إنشاء مهمة أو إلغائها: البطاقتان والجانب، والرسائل الجديدة (إعلان المهمة) */
+  async function refreshRoomTop() {
+    if (!room.projectId) return;
+    try {
+      const d = await api('/api/room?projectId=' + encodeURIComponent(room.projectId));
+      if (roomView()) roomView().render(d);
+    } catch (e) {
+      /* تحديث تجميلي */
+    }
+    pollRoom(true);
   }
 
   function newRoomConversation() {
@@ -3198,6 +3215,13 @@
       input.focus();
       return;
     }
+    // 5.5.0: «ابدأ مهمة: …» في غرفة مشروع يفتح نافذة المهمة بعنوانها
+    const startTask = mode === 'commander' && room.projectId ? /^\s*ابدأ\s+مهمة\s*[:：]\s*(.+)$/s.exec(question) : null;
+    if (startTask && roomView()) {
+      input.value = '';
+      roomView().openTaskDialog(room.projectId, startTask[1].trim().slice(0, 200));
+      return;
+    }
     // 5.4.0: في غرفة مشروع، رسالة تبدأ بـ @ تُكتب في الغرفة للوكلاء بلا المساعد
     if (mode === 'commander' && room.projectId && question.startsWith('@')) {
       input.value = '';
@@ -4118,6 +4142,7 @@
       applySound(on);
       store.set('sound', on);
     },
+    'room-new-task': () => room.projectId && roomView() && roomView().openTaskDialog(room.projectId, ''),
     'clear-chat': (b) => (b.dataset.mode === 'commander' && room.projectId ? newRoomConversation() : clearChat(b.dataset.mode)),
     'portal-new': (b) => openPortalDialog(b.dataset.category),
     'passkey-probe': (b) => runPasskeyProbe(b),

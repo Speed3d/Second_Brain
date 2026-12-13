@@ -14,9 +14,9 @@
  */
 
 import type { BridgeRecordKind } from './bridge-store.ts';
-import type { AgentRecord, CharterRecord, MessageRecord, MessageStatus, PostRecord, ThreadRecord } from './bridge-types.ts';
+import type { AgentRecord, CharterRecord, MessageRecord, MessageStatus, PostRecord, TaskRecord, TeamRecord, ThreadRecord } from './bridge-types.ts';
 
-type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord;
+type BridgeValue = AgentRecord | ThreadRecord | CharterRecord | MessageRecord | PostRecord | TaskRecord | TeamRecord;
 
 /** ترتيب الحالة: لا تتراجع. المعتمدة والمُرجعة نهائيتان (لا تتحول إحداهما إلى الأخرى). */
 const STATUS_RANK: Record<MessageStatus, number> = { awaiting_endorsement: 0, pending: 1, approved: 2, returned: 2 };
@@ -76,6 +76,15 @@ export function mergeAgents(a: AgentRecord, b: AgentRecord): AgentRecord {
 export function mergeBridgeValues(kind: BridgeRecordKind, a: BridgeValue, b: BridgeValue): BridgeValue | null {
   if (kind === 'message') return mergeMessages(a as MessageRecord, b as MessageRecord);
   if (kind === 'agent') return mergeAgents(a as AgentRecord, b as AgentRecord);
+  // 5.5.0: المهمة والفريق: الأحدث تعديلاً (والإلغاء والاكتمال لا يتراجعان)
+  if (kind === 'task') {
+    const ta = a as TaskRecord;
+    const tb = b as TaskRecord;
+    const final = (t: TaskRecord) => t.status === 'cancelled' || t.status === 'done';
+    if (final(ta) !== final(tb)) return final(ta) ? ta : tb;
+    return newerBy(ta, tb);
+  }
+  if (kind === 'team') return newerBy(a as TeamRecord, b as TeamRecord);
   // 5.4.0: رسالة الغرفة لا تُعدَّل، والحذف يبقى
   if (kind === 'post') {
     const pa = a as PostRecord;
