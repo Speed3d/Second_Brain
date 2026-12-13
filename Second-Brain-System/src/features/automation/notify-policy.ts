@@ -43,6 +43,12 @@ export function osTextFor(event: AutomationEvent): { title: string; body: string
       return { title: 'Second Brain: النسخة الاحتياطية متأخرة', body: event.ageDays === null ? 'لا توجد نسخة احتياطية بعد.' : `مرّ ${countAr(event.ageDays, AR_COUNT.day)} على آخر نسخة احتياطية.` };
     case 'device.problem':
       return { title: 'Second Brain: مشكلة في جهاز', body: 'التفاصيل داخل البرنامج.' };
+    case 'workflow.waiting':
+      return { title: 'Second Brain: مهمة تنتظر اعتمادك', body: 'افتح غرفة المشروع.' };
+    case 'workflow.done':
+      return { title: 'Second Brain: اكتملت مهمة', body: 'افتح غرفة المشروع.' };
+    case 'workflow.stopped':
+      return { title: 'Second Brain: توقفت مهمة', body: 'السبب داخل البرنامج.' };
     default:
       return null;
   }
@@ -72,9 +78,11 @@ export function maybeNotify(event: AutomationEvent, now: Date = new Date(), send
   if (isQuietHour(now.getHours(), cfg.quietStart, cfg.quietEnd)) return 'quiet';
   const file = stateFile();
   const state = readJsonFileSafe<{ lastSent?: Record<string, string> }>(file, {});
-  const last = state.lastSent?.[rule.id];
+  // 5.6.0: مدير العمل: لكل مرحلة من كل مهمة إشعارها (الخطة ثم الاعتماد النهائي لا يُكتم أحدهما بالآخر)
+  const key = 'taskId' in event ? `${rule.id}:${event.taskId}:${event.stage}` : rule.id;
+  const last = state.lastSent?.[key];
   if (last && now.getTime() - Date.parse(last) < NOTIFY_THROTTLE_HOURS * 3600 * 1000) return 'throttled';
-  writeFileAtomic(file, JSON.stringify({ lastSent: { ...(state.lastSent ?? {}), [rule.id]: now.toISOString() } }, null, 2));
+  writeFileAtomic(file, JSON.stringify({ lastSent: { ...(state.lastSent ?? {}), [key]: now.toISOString() } }, null, 2));
   void send(text.title, text.body);
   return 'sent';
 }

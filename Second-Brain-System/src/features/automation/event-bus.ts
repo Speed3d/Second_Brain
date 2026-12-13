@@ -18,7 +18,9 @@ export type AutomationEvent =
   | { type: 'drill.overdue'; ageDays: number | null }
   | { type: 'project.completed'; projectId: string; projectName: string }
   | { type: 'task.completed'; taskId: string; title: string; projectId: string | null; projectName: string }
-  | { type: 'device.problem'; deviceName: string; problemAr: string };
+  | { type: 'device.problem'; deviceName: string; problemAr: string }
+  // 5.6.0: مدير العمل (القرار 12): تنتظرك مهمة، أو اكتملت، أو توقفت. stage يميّز المرحلة لتكرار الإشعار
+  | { type: 'workflow.waiting' | 'workflow.done' | 'workflow.stopped'; taskId: string; title: string; projectId: string; projectName: string; noteAr: string; stage: string };
 
 export type AutomationEventType = AutomationEvent['type'];
 
@@ -32,6 +34,9 @@ export const EVENT_TYPES: readonly AutomationEventType[] = [
   'project.completed',
   'task.completed',
   'device.problem',
+  'workflow.waiting',
+  'workflow.done',
+  'workflow.stopped',
 ];
 
 const MAX_PENDING = 200;

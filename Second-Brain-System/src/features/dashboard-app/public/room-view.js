@@ -80,22 +80,32 @@
       );
       const tasks = (d.tasks || []).map((t) =>
         el('li', {
+          className: 'task-item' + (t.status === 'waiting' ? ' is-waiting' : ''),
           children: [
-            el('strong', { text: '🛠 ' + t.title }),
+            h.button('🛠 ' + t.title, 'btn-ghost btn-sm room-link', () => openTaskPanel(t.id)),
             el('div', { className: 'small', text: t.statusAr + (t.branch ? ' · ' + t.branch : '') + ' · ' + t.runDevice.name }),
+            t.statusNoteAr && t.status !== 'done' ? el('div', { className: 'small muted', text: t.statusNoteAr }) : null,
             el('div', { className: 'small muted', text: t.rolesAr }),
-            t.status === 'ready' || t.status === 'stopped' || t.status === 'waiting'
-              ? h.button('✖️ إلغاء', 'btn-ghost btn-sm', async (e) => {
-                  if (!window.confirm('إلغاء المهمة «' + t.title + '»؟ الفرع يبقى في المستودع كما هو.')) return;
-                  e.currentTarget.disabled = true;
-                  try {
-                    h.toast((await h.api('/api/room/task/cancel', { id: t.id })).messageAr, 'ok');
-                    h.onTaskChanged();
-                  } catch (err) {
-                    h.toast('❌ ' + err.message, 'error');
-                  }
-                })
-              : null,
+            el('div', {
+              className: 'card-actions',
+              children: [
+                t.status === 'waiting' ? h.button('✋ قرارك', 'btn-primary btn-sm', () => openTaskPanel(t.id)) : null,
+                t.status === 'ready' || t.status === 'stopped' ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary btn-sm', (e) => startTask(t.id, e.currentTarget)) : null,
+                t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost btn-sm', (e) => stopTask(t.id, e.currentTarget)) : null,
+                t.status !== 'done' && t.status !== 'cancelled'
+                  ? h.button('✖️ إلغاء', 'btn-ghost btn-sm', async (e) => {
+                      if (!window.confirm('إلغاء المهمة «' + t.title + '»؟ الفرع يبقى في المستودع كما هو.')) return;
+                      e.currentTarget.disabled = true;
+                      try {
+                        h.toast((await h.api('/api/room/task/cancel', { id: t.id })).messageAr, 'ok');
+                        h.onTaskChanged();
+                      } catch (err) {
+                        h.toast('❌ ' + err.message, 'error');
+                      }
+                    })
+                  : null,
+              ],
+            }),
           ],
         })
       );
@@ -122,6 +132,208 @@
       const sel = el('select', { attrs: { name: name, 'aria-label': name }, children: opts.map(([v, t]) => el('option', { text: t, attrs: { value: v } })) });
       sel.value = opts.some((o) => o[0] === value) ? value : opts[0][0];
       return sel;
+    }
+
+    // ===================== 5.6.0: مدير العمل =====================
+
+    /** الخيارات الثلاثة للتغييرات غير المودَعة (القرار 11)، في صندوق داخل نافذة */
+    function showDirtyChoice(box, err, retry, cancel) {
+      const d = err.data.dirty;
+      box.hidden = false;
+      box.replaceChildren(
+        el('p', { text: '⚠️ ' + err.message }),
+        el('ul', { className: 'plain-list small', children: d.files.map((f) => el('li', { className: 'mono', text: f })) }),
+        el('div', {
+          className: 'card-actions',
+          children: [
+            h.button('💾 أودِعها أولاً (في «' + d.branch + '»، بلا رفع)', 'btn-primary btn-sm', () => retry('commit')),
+            h.button('📦 احفظها جانباً وابدأ', 'btn-ghost btn-sm', () => retry('stash')),
+            h.button('إلغاء', 'btn-ghost btn-sm', cancel),
+          ],
+        })
+      );
+    }
+
+    async function startTask(id, btn, dirtyAction, box) {
+      if (btn) btn.disabled = true;
+      try {
+        const r = await h.api('/api/room/task/start', { id: id, dirtyAction: dirtyAction || null });
+        h.toast(r.messageAr, 'ok', 8000);
+        h.onTaskChanged();
+        return true;
+      } catch (err) {
+        if (err.data && err.data.needsDirtyChoice) {
+          const target = box || openNoticeDialog('تغييرات غير مودَعة');
+          showDirtyChoice(target, err, (action) => startTask(id, null, action, target), () => target.closest('dialog') && target.closest('dialog').close());
+        } else h.toast('❌ ' + err.message, 'error');
+        return false;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function stopTask(id, btn) {
+      if (btn) btn.disabled = true;
+      try {
+        h.toast((await h.api('/api/room/task/stop', { id: id })).messageAr, 'ok');
+        h.onTaskChanged();
+      } catch (err) {
+        h.toast('❌ ' + err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /** نافذة صغيرة بصندوق فارغ (لخيارات التغييرات حين تأتي من القائمة الجانبية) */
+    function openNoticeDialog(title) {
+      const dlg = el('dialog', { className: 'task-dialog', attrs: { 'aria-label': title } });
+      const box = el('div', { className: 'card dirty-box' });
+      dlg.replaceChildren(el('h2', { text: title }), box);
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.appendChild(dlg);
+      dlg.showModal();
+      return box;
+    }
+
+    /** نص طويل قابل للطي */
+    function longText(text) {
+      const t = String(text || '');
+      if (t.length <= 900) return el('div', { className: 'step-text', text: t });
+      const d = el('details', { className: 'step-text' });
+      d.append(el('summary', { text: t.slice(0, 400) + '… (اقرأ الكل)' }), el('div', { text: t }));
+      return d;
+    }
+
+    function stepCard(task, s, here) {
+      const head = s.roleAr + ' · ' + s.engineAr + ' · ' + s.device + ' · ' + h.formatDate(s.startedAt);
+      const status = { running: '⚙️ تعمل', done: '', failed: '❌ تعثّرت', stopped: '⏸️ متوقفة' }[s.status];
+      return el('li', {
+        className: 'step-card card' + (task.waiting && task.waiting.stepId === s.id ? ' is-waiting' : ''),
+        children: [
+          el('div', { className: 'step-head', children: [el('strong', { text: head }), status ? el('span', { className: 'small', text: ' ' + status }) : null] }),
+          s.noteAr ? el('div', { className: 'small muted', text: '📌 ' + s.noteAr }) : null,
+          s.text ? longText(s.text) : null,
+          s.verdict ? el('div', { className: 'small ' + (s.verdict.accepted ? 'ok' : 'warn'), text: s.verdict.accepted ? '✅ الحكم: مقبول' : '↩️ الحكم: يحتاج تعديلاً' }) : null,
+          s.files.length
+            ? el('div', {
+                className: 'small',
+                children: [
+                  el('span', { text: '📁 ' + s.files.length + ' ملفاً: ' + s.files.slice(0, 6).join('، ') + (s.files.length > 6 ? '…' : '') + ' ' }),
+                  s.commit && here ? h.button('عرض الفرق', 'btn-ghost btn-sm', () => showDiff(task.id, s.id)) : null,
+                ],
+              })
+            : null,
+          s.denials.length ? el('div', { className: 'small warn', text: '🛡️ مُنع: ' + s.denials.join('؛ ') }) : null,
+          s.errorAr ? el('div', { className: 'small warn', text: '⚠️ ' + s.errorAr }) : null,
+          s.decision ? el('div', { className: 'small muted', text: (s.decision.kind === 'approve' ? '✅ اعتمدتها' : '↩️ أعدتها') + (s.decision.noteAr ? ': ' + s.decision.noteAr : '') }) : null,
+        ],
+      });
+    }
+
+    async function showDiff(id, stepId) {
+      try {
+        const r = await h.api('/api/room/task/diff?id=' + encodeURIComponent(id) + '&stepId=' + encodeURIComponent(stepId));
+        const dlg = el('dialog', { className: 'task-dialog diff-dialog', attrs: { 'aria-label': 'الفرق' } });
+        dlg.replaceChildren(el('h2', { text: 'عرض الفرق' }), el('pre', { className: 'diff mono', attrs: { dir: 'ltr' }, text: r.diff }), h.button('إغلاق', 'btn-ghost', () => dlg.close()));
+        dlg.addEventListener('close', () => dlg.remove());
+        document.body.appendChild(dlg);
+        dlg.showModal();
+      } catch (err) {
+        h.toast('❌ ' + err.message, 'error');
+      }
+    }
+
+    /** لوحة المهمة: الخطوات بطاقاتٍ، وقرارك حين تنتظرك. تتحدّث كل 4 ثوانٍ وهي مفتوحة */
+    async function openTaskPanel(id) {
+      const dlg = el('dialog', { className: 'task-dialog task-panel', attrs: { 'aria-label': 'المهمة' } });
+      const body = el('div');
+      dlg.replaceChildren(body);
+      document.body.appendChild(dlg);
+      let timer = null;
+      let lastKey = '';
+      let noteDraft = '';
+      dlg.addEventListener('close', () => {
+        clearInterval(timer);
+        dlg.remove();
+      });
+      const render = async () => {
+        let r;
+        try {
+          r = await h.api('/api/room/task?id=' + encodeURIComponent(id));
+        } catch (err) {
+          body.replaceChildren(el('p', { text: '❌ ' + err.message }), h.button('إغلاق', 'btn-ghost', () => dlg.close()));
+          return;
+        }
+        const t = r.task;
+        const key = t.updatedAt + t.status;
+        if (key === lastKey) return;
+        lastKey = key;
+        const noteBox = el('textarea', { attrs: { rows: '2', maxlength: '4000', placeholder: 'ملاحظتك (اختيارية مع الاعتماد، ومهمة مع الإعادة)' } });
+        noteBox.value = noteDraft;
+        noteBox.addEventListener('input', () => (noteDraft = noteBox.value));
+        const decide = async (kind, btn) => {
+          if (kind === 'redo' && !noteBox.value.trim() && !window.confirm('الإعادة بلا ملاحظة؟')) return;
+          btn.disabled = true;
+          try {
+            const res = await h.api('/api/room/task/decide', { id: t.id, stepId: t.waiting.stepId, kind: kind, noteAr: noteBox.value });
+            noteDraft = '';
+            h.toast(res.messageAr, 'ok', 8000);
+            h.onTaskChanged();
+            lastKey = '';
+            render();
+          } catch (err) {
+            btn.disabled = false;
+            h.toast('❌ ' + err.message, 'error');
+          }
+        };
+        const finalWait = t.waiting && t.waiting.kind === 'final';
+        const actions =
+          t.status === 'waiting'
+            ? el('div', {
+                className: 'card decide-box',
+                children: [
+                  el('p', { text: t.statusNoteAr }),
+                  noteBox,
+                  el('div', {
+                    className: 'card-actions',
+                    children: [
+                      h.button(finalWait ? '✅ اعتمد نهائياً' : '✅ اعتمد', 'btn-primary', (e) => decide('approve', e.currentTarget)),
+                      h.button(t.waiting.kind === 'plan' ? '↩️ أعد الخطة بملاحظة' : '↩️ أعد إلى المنفّذ بملاحظة', 'btn-ghost', (e) => decide('redo', e.currentTarget)),
+                      h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))),
+                    ],
+                  }),
+                ],
+              })
+            : el('div', {
+                className: 'card-actions',
+                children: [
+                  t.status === 'ready' || t.status === 'stopped' ? h.button(t.steps.length ? '▶️ أكمل' : '▶️ شغّل', 'btn-primary', (e) => startTask(t.id, e.currentTarget, null, dirtyBox).then(() => ((lastKey = ''), render()))) : null,
+                  t.status === 'running' ? h.button('⏹️ أوقف', 'btn-ghost', (e) => stopTask(t.id, e.currentTarget).then(() => ((lastKey = ''), render()))) : null,
+                ],
+              });
+        const dirtyBox = el('div', { className: 'card dirty-box', attrs: { hidden: '' } });
+        const steps = t.steps.map((s) => stepCard(t, s, r.here));
+        body.replaceChildren(
+          ...[
+          el('h2', { text: '🛠 ' + t.title }),
+          el('p', { className: 'small', text: t.statusAr + ' · ' + (t.branch || 'بلا فرع بعد') + ' · ' + t.runDevice.name + ' · ' + (t.approvalMode === 'every_step' ? 'اعتماد كل خطوة' : 'اعتماد الخطة والنهاية') }),
+          el('p', { className: 'small muted', text: t.rolesAr }),
+          t.goal ? el('p', { className: 'small', text: '🎯 ' + t.goal }) : null,
+          t.status !== 'waiting' && t.statusNoteAr ? el('p', { className: 'small muted', text: t.statusNoteAr }) : null,
+          steps.length ? el('ol', { className: 'plain-list steps', children: steps }) : el('p', { className: 'muted', text: 'لم تبدأ بعد: «▶️ شغّل» يبدأ بالتخطيط.' }),
+          actions,
+          dirtyBox,
+          el('div', { className: 'card-actions', children: [h.button('إغلاق', 'btn-ghost', () => dlg.close())] }),
+          ].filter(Boolean)
+        );
+        if (t.status === 'waiting') {
+          const card = body.querySelector('.step-card.is-waiting');
+          if (card) card.scrollIntoView({ block: 'nearest' });
+        }
+      };
+      await render();
+      dlg.showModal();
+      timer = setInterval(render, 4000);
     }
 
     async function openTaskDialog(projectId, presetTitle) {
@@ -163,7 +375,7 @@
       teamMode.addEventListener('change', syncTeam);
       syncTeam();
       const git = opts.git;
-      const gitLine = el('p', { className: 'small ' + (git.problemAr ? 'warn' : 'muted'), text: git.problemAr ? '⚠️ ' + git.problemAr : '🌿 الفرع الحالي: ' + git.branch + (git.dirtyCount ? ' · ⚠️ ' + git.dirtyCount + ' تغييراً غير مودَع' : ' · نظيف') + (git.hasRemote ? '' : ' · بلا مستودع بعيد') + (/^sb\//.test(git.branch) ? ' · ⚠️ أنت على فرع مهمة سابقة: المهمة الجديدة تتفرّع منه' : '') });
+      const gitLine = el('p', { className: 'small ' + (git.problemAr ? 'warn' : 'muted'), text: git.problemAr ? '⚠️ ' + git.problemAr : '🌿 الفرع الحالي: ' + git.branch + (git.dirtyCount ? ' · ⚠️ ' + git.dirtyCount + ' تغييراً غير مودَع' : ' · نظيف') + (git.hasRemote ? '' : ' · بلا مستودع بعيد') + (git.defaultBranch && git.defaultBranch !== git.branch ? ' · المهمة الجديدة تتفرّع من «' + git.defaultBranch + '»' : '') });
       const dirtyBox = el('div', { className: 'card dirty-box', attrs: { hidden: '' } });
       const submit = async (dirtyAction) => {
         const payload = {
@@ -183,26 +395,15 @@
           h.toast(r.messageAr, 'ok', 10000);
           dlg.close();
           h.onTaskChanged();
+          // 5.6.0: على هذا الجهاز تبدأ فوراً بالتخطيط، وتُفتح لوحتها
+          const here = opts.devices.some((x) => x.here && x.id === r.task.runDevice.id);
+          if (here && (await startTask(r.task.id))) openTaskPanel(r.task.id);
         } catch (err) {
-          if (err.data && err.data.needsDirtyChoice) {
-            const d = err.data.dirty;
-            dirtyBox.hidden = false;
-            dirtyBox.replaceChildren(
-              el('p', { text: '⚠️ ' + err.message }),
-              el('ul', { className: 'plain-list small', children: d.files.map((f) => el('li', { className: 'mono', text: f })) }),
-              el('div', {
-                className: 'card-actions',
-                children: [
-                  h.button('💾 أودِعها أولاً (في «' + d.branch + '»، بلا رفع)', 'btn-primary btn-sm', () => submit('commit')),
-                  h.button('📦 احفظها جانباً وابدأ', 'btn-ghost btn-sm', () => submit('stash')),
-                  h.button('إلغاء', 'btn-ghost btn-sm', () => dlg.close()),
-                ],
-              })
-            );
-          } else h.toast('❌ ' + err.message, 'error');
+          if (err.data && err.data.needsDirtyChoice) showDirtyChoice(dirtyBox, err, submit, () => dlg.close());
+          else h.toast('❌ ' + err.message, 'error');
         }
       };
-      const start = h.button('▶️ أنشئ المهمة', 'btn-primary', (e) => {
+      const start = h.button('▶️ أنشئ وابدأ', 'btn-primary', (e) => {
         if (!title.value.trim()) {
           title.focus();
           return;
@@ -218,7 +419,7 @@
         rolesBox,
         el('div', { className: 'form-grid', children: [el('label', { text: 'الاعتماد', children: [approval] }), el('label', { text: 'إن رفض المراجع يعيده إلى المنفّذ', children: [retries] }), el('label', { className: 'span-2', text: 'جهاز التنفيذ', children: [device] })] }),
         dirtyBox,
-        el('p', { className: 'small muted', text: 'تُنشأ المهمة «جاهزة» في فرع خاص بها، والفرع الرئيسي لا يُمسّ. و«مدير العمل» يشغّل الفريق في الإصدار التالي.' }),
+        el('p', { className: 'small muted', text: 'تُنشأ المهمة في فرع خاص بها من الفرع الرئيسي (الذي لا يُمسّ)، ويبدأ الفريق بالتخطيط، ثم ينتظر اعتمادك للخطة قبل أي تعديل.' }),
         el('div', { className: 'card-actions', children: [start, h.button('إغلاق', 'btn-ghost', () => dlg.close())] })
       );
       dlg.addEventListener('close', () => dlg.remove());
@@ -229,6 +430,7 @@
 
     return {
       openTaskDialog: openTaskDialog,
+      openTaskPanel: openTaskPanel,
       render: (d) => {
         renderTop(d);
         renderSide(d);

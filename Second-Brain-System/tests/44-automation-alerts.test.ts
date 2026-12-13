@@ -66,7 +66,7 @@ export async function runAutomationAlertsTests(): Promise<string[]> {
   resetAutomationEventsForTests();
   try {
     // ===================== 1. القواعد =====================
-    assert.equal(RULES.length, 7, 'القواعد السبع من ملف القائد');
+    assert.equal(RULES.length, 8, 'القواعد السبع من ملف القائد، وقاعدة «مدير العمل» (5.6.0)');
     assert.equal(DEFAULT_LEVEL, 'suggest');
     assert.ok(RULES.every((r) => levelOf(r, null) === 'suggest'), 'كل قاعدة تبدأ «اقتراح»');
     assert.deepEqual(RULES.filter((r) => r.levels.includes('approve')).map((r) => r.id).sort(), ['backup-overdue', 'project-completed'], '«تنفيذ بموافقة» لمن له إجراء وحده');
@@ -239,7 +239,7 @@ export async function runAutomationAlertsTests(): Promise<string[]> {
       resetSessionStateForTests();
       const cookie = String((await postJson(port, '/api/vault/unlock', { key: real.masterPassword })).headers['set-cookie'] ?? '').split(';')[0];
       const rules = (await get('/api/automation/rules', cookie)).body as { rules: Array<{ id: string; level: string; levels: unknown[] }>; lockedAr: string };
-      assert.equal(rules.rules.length, 7);
+      assert.equal(rules.rules.length, 8);
       assert.match(rules.lockedAr, /الحذف والنشر وتعديل الأجهزة/);
       assert.equal((await postJson(port, '/api/automation/rules', { ruleId: 'project-completed', level: 'approve' }, cookie)).status, 200);
       assert.equal((await postJson(port, '/api/automation/rules', { ruleId: 'secret-found', level: 'approve' }, cookie)).status, 400);

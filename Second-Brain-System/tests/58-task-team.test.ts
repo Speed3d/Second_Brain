@@ -101,6 +101,7 @@ export async function runTaskTeamTests(): Promise<string[]> {
     fs.writeFileSync(path.join(repo, 'app.js'), 'export const x = 2;\n');
     fs.writeFileSync(path.join(repo, 'new.txt'), 'جديد\n');
     assert.equal(gitState(repo).dirtyCount, 2);
+    assert.deepEqual(gitState(repo).dirtyFiles.sort(), ['app.js', 'new.txt'], 'ISS-074: اسم الملف المعدَّل كاملاً (« M app.js» لا يفقد أول حرف)');
     assert.throws(() => createTaskBranch(repo, 'sb/x'), /غير مودَع/, 'لا فرع والتغييرات غير مودَعة');
     const mainBefore = git(repo, ['rev-parse', 'main']);
     assert.match(resolveDirty(repo, 'stash', 'مهمة'), /حُفظت 2/);
@@ -188,7 +189,7 @@ export async function runTaskTeamTests(): Promise<string[]> {
     passedChecks.push('اختبار المسارات (بلا جلسة 401، والخيارات بالفريق والجهاز وحالة Git، و 409 بالتغييرات وملفاتها ثم الإنشاء بـ «احفظها جانباً»، والمهمة في الغرفة بحالتها وفريقها، والجهاز غير المعتمد والفريق غير الصالح مرفوضان، والإلغاء لا يمسّ الفرع) بنجاح.');
 
     // ===================== 5. المزامنة والواجهة =====================
-    assert.equal(MIN_SYNC_APP_VERSION, '5.5.0', 'الحد الأدنى 5.5.0: نوعا task و team يرفضهما كود 5.4.x');
+    assert.ok(MIN_SYNC_APP_VERSION.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0) >= 5005000, 'الحد الأدنى 5.5.0 على الأقل: نوعا task و team يرفضهما كود 5.4.x');
     const syncRoot = path.join(base, 'Drive', 'Second-Brain-Sync');
     fs.mkdirSync(syncRoot, { recursive: true });
     const seed = path.join(base, 'seed', 'vault.aes256.json');

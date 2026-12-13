@@ -37,6 +37,7 @@ export const RULES: readonly RuleDef[] = [
   { id: 'backup-overdue', events: ['backup.overdue', 'drill.overdue'], titleAr: 'مرور فترة طويلة دون نسخة احتياطية', actionAr: 'تذكير بإنشائها (وبتمرين الاستعادة)', levels: ['watch', 'suggest', 'approve'], important: true },
   { id: 'project-completed', events: ['project.completed'], titleAr: 'وصول مشروع إلى «مكتمل»', actionAr: 'اقتراح توثيق الإصدار', levels: ['watch', 'suggest', 'approve'], important: false },
   { id: 'task-completed', events: ['task.completed'], titleAr: 'انتهاء مهمة', actionAr: 'تحديث تقدّم المشروع', levels: ['watch', 'suggest'], important: false },
+  { id: 'workflow', events: ['workflow.waiting', 'workflow.done', 'workflow.stopped'], titleAr: 'مدير العمل: مهمة تنتظرك أو اكتملت أو توقفت', actionAr: 'تنبيه وإشعار النظام، والشارة على المشروع', levels: ['watch', 'suggest'], important: true },
   { id: 'device-problem', events: ['device.problem'], titleAr: 'مشكلة في جهاز', actionAr: 'إضافتها إلى تقرير حالة الأجهزة', levels: ['watch', 'suggest'], important: true, noteAr: 'يعمل مع مركز الأجهزة (المرحلة 5).' },
 ];
 
@@ -138,6 +139,12 @@ export function draftAlert(event: AutomationEvent, prefs: AutomationPrefs | null
       return base('info', `✅ أُنجزت مهمة في «${event.projectName}»`, `«${event.title}».`, `task.completed:${event.taskId}`, { view: 'tasks', id: event.projectId });
     case 'device.problem':
       return base('warn', `🖥️ مشكلة في «${event.deviceName}»`, event.problemAr, `device.problem:${event.deviceName}`, null);
+    case 'workflow.waiting':
+      return base('warn', `✋ مهمة تنتظر اعتمادك في «${event.projectName}»`, `«${event.title}»: ${event.noteAr}`, `workflow:${event.taskId}:${event.stage}`, { view: 'room', id: event.projectId });
+    case 'workflow.done':
+      return base('info', `✅ اكتملت مهمة في «${event.projectName}»`, `«${event.title}»: ${event.noteAr}`, `workflow:${event.taskId}:done`, { view: 'room', id: event.projectId });
+    case 'workflow.stopped':
+      return base('warn', `⏸️ توقفت مهمة في «${event.projectName}»`, `«${event.title}»: ${event.noteAr}`, `workflow:${event.taskId}:${event.stage}`, { view: 'room', id: event.projectId });
   }
   return null;
 }

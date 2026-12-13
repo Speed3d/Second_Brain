@@ -408,6 +408,63 @@ export interface TeamRecord {
   updatedAt: string;
 }
 
+// ===================== 5.6.0: خطوات مدير العمل =====================
+export const STEP_ID = /^S-[a-f0-9]{10}$/;
+export const STEP_ROLES = ['plan', 'execute', 'review', 'audit'] as const;
+export type StepRole = (typeof STEP_ROLES)[number];
+export const STEP_STATUSES = ['running', 'done', 'failed', 'stopped'] as const;
+export const WAIT_KINDS = ['plan', 'step', 'final', 'review'] as const;
+
+/** خطوة: دور شغّله محرّك، بنتيجتها وقرار القائد عليها */
+export interface StepRecord {
+  id: string;
+  role: StepRole;
+  engine: string;
+  status: (typeof STEP_STATUSES)[number];
+  device: string;
+  startedAt: string;
+  endedAt: string | null;
+  /** ما كتبه المحرّك (مقصوص) */
+  text: string;
+  /** ما حاوله ومُنع */
+  denials: string[];
+  verdict: { accepted: boolean; summaryAr: string; reasons: string[] } | null;
+  /** الملفات المتغيّرة والإيداع المحلي (للمنفّذ) */
+  files: string[];
+  commit: string;
+  errorAr: string;
+  /** ملاحظة القائد التي شُغّلت بها هذه الخطوة */
+  noteAr: string;
+  /** قرار القائد عليها: اعتماد، أو «أعد مع ملاحظة» */
+  decision: { kind: 'approve' | 'redo'; noteAr: string; at: string } | null;
+}
+
+export function validateStep(v: unknown): StepRecord {
+  const o = obj(v, 'الخطوة');
+  if (typeof o.id !== 'string' || !STEP_ID.test(o.id)) throw new Error('معرّف الخطوة غير صالح.');
+  if (typeof o.engine !== 'string' || !ENGINE.test(o.engine)) throw new Error('محرّك الخطوة غير صالح.');
+  const strs = (x: unknown, n: number, max: number) => (Array.isArray(x) ? x.slice(0, n).map((s) => String(s).slice(0, max)) : []);
+  const vd = o.verdict && typeof o.verdict === 'object' ? (o.verdict as Record<string, unknown>) : null;
+  const dc = o.decision && typeof o.decision === 'object' ? (o.decision as Record<string, unknown>) : null;
+  return {
+    id: o.id,
+    role: oneOf(o.role, STEP_ROLES, 'دور الخطوة'),
+    engine: o.engine,
+    status: oneOf(o.status, STEP_STATUSES, 'حالة الخطوة'),
+    device: text(o.device, 'جهاز الخطوة', LIMITS.device),
+    startedAt: iso(o.startedAt, 'بدء الخطوة'),
+    endedAt: o.endedAt ? iso(o.endedAt, 'نهاية الخطوة') : null,
+    text: typeof o.text === 'string' ? o.text.slice(0, 40000) : '',
+    denials: strs(o.denials, 50, 300),
+    verdict: vd ? { accepted: vd.accepted === true, summaryAr: String(vd.summaryAr ?? '').slice(0, 2000), reasons: strs(vd.reasons, 20, 500) } : null,
+    files: strs(o.files, 500, 400),
+    commit: typeof o.commit === 'string' && /^[a-f0-9]{7,64}$/.test(o.commit) ? o.commit : '',
+    errorAr: typeof o.errorAr === 'string' ? o.errorAr.slice(0, 2000) : '',
+    noteAr: typeof o.noteAr === 'string' ? o.noteAr.slice(0, 4000) : '',
+    decision: dc && (dc.kind === 'approve' || dc.kind === 'redo') ? { kind: dc.kind, noteAr: String(dc.noteAr ?? '').slice(0, 4000), at: iso(dc.at, 'وقت القرار') } : null,
+  };
+}
+
 /** المهمة. الخطوات و«أين وصلنا» يكتبها مدير العمل (5.6.0 – 5.7.0) */
 export interface TaskRecord {
   id: string;
@@ -426,7 +483,9 @@ export interface TaskRecord {
   baseBranch: string;
   status: TaskStatus;
   statusNoteAr: string;
-  steps: unknown[];
+  steps: StepRecord[];
+  /** 5.6.0: ما تنتظره المهمة من القائد (الخطة، أو خطوة، أو الاعتماد النهائي، أو قرار بعد رفض المراجع) */
+  waiting: { kind: (typeof WAIT_KINDS)[number]; stepId: string } | null;
   handoff: { summaryAr: string; at: string } | null;
   createdOn: string;
   createdAt: string;
@@ -476,7 +535,16 @@ export function validateTask(v: unknown): TaskRecord {
     baseBranch: base,
     status: oneOf(o.status, TASK_STATUSES, 'حالة المهمة'),
     statusNoteAr: text(o.statusNoteAr, 'ملاحظة الحالة', LIMITS.note),
-    steps: Array.isArray(o.steps) ? o.steps.slice(0, 200) : [],
+    steps: Array.isArray(o.steps)
+      ? o.steps.slice(0, 200).flatMap((s) => {
+          try {
+            return [validateStep(s)];
+          } catch {
+            return [];
+          }
+        })
+      : [],
+    waiting: o.waiting && typeof o.waiting === 'object' ? { kind: oneOf((o.waiting as Record<string, unknown>).kind, WAIT_KINDS, 'الانتظار'), stepId: text((o.waiting as Record<string, unknown>).stepId, 'خطوة الانتظار', 20, true) } : null,
     handoff: h ? { summaryAr: text(h.summaryAr, 'أين وصلنا', LIMITS.body), at: iso(h.at, 'وقت الخلاصة') } : null,
     createdOn: text(o.createdOn, 'الجهاز المنشئ', LIMITS.device),
     createdAt: iso(o.createdAt, 'الإنشاء'),

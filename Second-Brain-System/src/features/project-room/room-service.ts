@@ -34,6 +34,8 @@ export interface RoomPostView {
   mentions: string[];
   /** 5.4.1: لأداة الوكيل: الرسالة تذكره هو أو الكل */
   mentionsYou?: boolean;
+  /** 5.6.0: المهمة التي تخصها (رسائل مدير العمل) */
+  taskId?: string;
 }
 
 /** «@الكل» أو «@all»: رسالة لكل الوكلاء */
@@ -80,14 +82,14 @@ export function authorName(data: BridgeData, id: string): string {
 /**
  * Hint بالعربي: دالة كتابة رسالة في غرفة مشروع. الأسرار تُحذف من النص. المخرجات: الرسالة.
  */
-export function postToRoom(bk: Buffer, input: { projectId: string; from: string; body: string; device?: string }, dir: string = resolveBridgeDir(), now: Date = new Date()): PostRecord {
+export function postToRoom(bk: Buffer, input: { projectId: string; from: string; body: string; device?: string; taskId?: string | null }, dir: string = resolveBridgeDir(), now: Date = new Date()): PostRecord {
   if (!PROJECT_ID.test(input.projectId)) throw new Error('مشروع الغرفة غير صالح.');
   const body = redactSecrets(String(input.body ?? '')).text.trim().slice(0, LIMITS.body);
   if (!body) throw new Error('الرسالة فارغة.');
   return writeBridgeRecord(
     bk,
     'post',
-    { id: `P-${crypto.randomBytes(8).toString('hex')}`, projectId: input.projectId, from: input.from, device: (input.device ?? deviceName()).slice(0, LIMITS.device), body, taskId: null, createdAt: now.toISOString() },
+    { id: `P-${crypto.randomBytes(8).toString('hex')}`, projectId: input.projectId, from: input.from, device: (input.device ?? deviceName()).slice(0, LIMITS.device), body, taskId: input.taskId ?? null, createdAt: now.toISOString() },
     dir
   );
 }
@@ -112,6 +114,7 @@ export function listRoomPosts(data: BridgeData, projectId: string, opts: { limit
       body: p.body,
       createdAt: p.createdAt,
       mentions,
+      ...(p.taskId ? { taskId: p.taskId } : {}),
       ...(opts.forAgent ? { mentionsYou: p.from !== opts.forAgent && (mentions.includes(opts.forAgent) || mentions.includes(MENTION_ALL)) } : {}),
     };
   });

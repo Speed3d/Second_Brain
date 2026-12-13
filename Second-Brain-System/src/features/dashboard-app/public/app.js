@@ -1616,6 +1616,7 @@
     const wanted = room.projectId || store.get('room.project', '');
     sel.replaceChildren(el('option', { text: '💬 المحادثة العامة (بلا مشروع)', attrs: { value: '' } }), ...projects.map((p) => el('option', { text: p.name, attrs: { value: p.id } })));
     sel.value = projects.some((p) => p.id === wanted) ? wanted : '';
+    refreshRoomBadges();
     if (sel.value && sel.value !== room.projectId) enterRoom(sel.value);
     else if (!sel.value && room.projectId) leaveRoom();
   }
@@ -1690,7 +1691,10 @@
       return;
     }
     if (room.projectId !== pid) return;
+    const fresh = r.posts.filter((p) => !room.seen.has(p.id));
     r.posts.forEach(renderPost);
+    // 5.6.0: رسالة من مدير العمل ← المهام على الجانب والشارة تتحدّث
+    if (fresh.some((p) => p.taskId)) refreshRoomTop(true);
   }
 
   /** بعد رد المساعد في الغرفة: سؤال القائد وجوابه كُتبا في الغرفة على الخادم، فيُعلَّمان مقروءين */
@@ -1818,15 +1822,34 @@
   }
 
   /** 5.5.0: بعد إنشاء مهمة أو إلغائها: البطاقتان والجانب، والرسائل الجديدة (إعلان المهمة) */
-  async function refreshRoomTop() {
+  async function refreshRoomTop(skipPoll) {
     if (!room.projectId) return;
+    refreshRoomBadges();
     try {
       const d = await api('/api/room?projectId=' + encodeURIComponent(room.projectId));
       if (roomView()) roomView().render(d);
     } catch (e) {
       /* تحديث تجميلي */
     }
-    pollRoom(true);
+    if (!skipPoll) pollRoom(true);
+  }
+
+  /** 5.6.0 (القرار 12): شارة المشروع في القائمة: ✋ مهمة تنتظرك، ⚙️ مهمة تعمل */
+  async function refreshRoomBadges() {
+    const sel = $('#roomProject');
+    if (!sel || !isCommander()) return;
+    let r;
+    try {
+      r = await api('/api/room/badges');
+    } catch (e) {
+      return;
+    }
+    const names = new Map((state.projects || []).map((p) => [p.id, p.name]));
+    [...sel.options].forEach((o) => {
+      if (!o.value || !names.has(o.value)) return;
+      const b = r.badges[o.value];
+      o.textContent = names.get(o.value) + (b && b.waiting ? ' ✋' + (b.waiting > 1 ? b.waiting : '') : '') + (b && b.running ? ' ⚙️' : '');
+    });
   }
 
   function newRoomConversation() {
@@ -2060,6 +2083,16 @@
     if (!link) return;
     if (link.view === 'project' && link.id) return openProject(link.id);
     if (link.view === 'tasks' && link.id) return openTasksBoard(link.id);
+    // 5.6.0: تنبيه مدير العمل ← غرفة المشروع
+    if (link.view === 'room' && link.id) {
+      setView('command');
+      const sel = $('#roomProject');
+      if (sel && [...sel.options].some((o) => o.value === link.id)) {
+        sel.value = link.id;
+        if (room.projectId !== link.id) enterRoom(link.id);
+      }
+      return;
+    }
     if (link.view === 'reports') {
       reportsUi.openId = link.id;
       return setView('reports');

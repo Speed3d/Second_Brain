@@ -14,6 +14,9 @@
  *                        POST /api/room/task/create  { projectId, title, goal, roles, useProjectTeam, saveAsProjectTeam,
  *                                                      approvalMode, retries, runDeviceId, dirtyAction? }  و 409 needsDirtyChoice.
  *                        POST /api/room/task/cancel  { id }
+ *               - 5.6.0 (مدير العمل): POST /api/room/task/start { id, dirtyAction? }، و /api/room/task/decide { id, stepId, kind, noteAr }،
+ *                        و /api/room/task/stop { id }، و GET /api/room/task?id= (الخطوات)، و GET /api/room/task/diff?id=&stepId=،
+ *                        و GET /api/room/badges (شارة المشاريع: تنتظرك أو تعمل).
  * ============================================================================
  */
 
@@ -26,11 +29,15 @@ import { deleteRoomPost, listRoomPosts, mentionableAgents, postToRoom, roomArchi
 import { HttpError, readString, sendJson, type RouteContext, type RouteDefinition } from '../http-utils.ts';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { TASK_STATUS_LABELS_AR } from '../../agent-bridge/bridge-types.ts';
+import { TASK_STATUS_LABELS_AR, type TaskRecord } from '../../agent-bridge/bridge-types.ts';
 import { readTrust } from '../../devices/device-service.ts';
 import { buildSyncContext, readDeviceInfo } from '../../sync/sync-context.ts';
 import { gitState } from '../../workflow/git-ops.ts';
-import { cancelTask, createTask, DirtyRepoError, listTasks, rolesLineAr, saveTeam, teamOf } from '../../workflow/task-service.ts';
+import { cancelTask, createTask, DirtyRepoError, engineLabelAr, listTasks, rolesLineAr, saveTeam, teamOf } from '../../workflow/task-service.ts';
+import { decideStep, isTaskRunning, recoverStaleTasks, startTask, stopTask, type RunContext } from '../../workflow/task-runner.ts';
+import { ROLE_LABELS_AR } from '../../workflow/runners.ts';
+import { commitDiff } from '../../workflow/git-ops.ts';
+import { listModelSources } from '../../assistant/model-sources.ts';
 
 /** هذا الجهاز (معرّفه واسمه) */
 function thisDevice(): { id: string; name: string } {
@@ -38,8 +45,42 @@ function thisDevice(): { id: string; name: string } {
   return info ? { id: info.deviceId, name: info.deviceName } : { id: 'this-device', name: os.hostname() };
 }
 
-function taskView(t: import('../../agent-bridge/bridge-types.ts').TaskRecord) {
-  return { ...t, statusAr: TASK_STATUS_LABELS_AR[t.status], rolesAr: rolesLineAr(t.roles) };
+function taskView(t: TaskRecord) {
+  return {
+    ...t,
+    statusAr: TASK_STATUS_LABELS_AR[t.status],
+    rolesAr: rolesLineAr(t.roles),
+    running: isTaskRunning(t.id),
+    steps: t.steps.map((s) => ({ ...s, roleAr: ROLE_LABELS_AR[s.role], engineAr: engineLabelAr(s.engine) })),
+  };
+}
+
+/** سياق مدير العمل على هذا الجهاز (5.6.0): المفتاح، والمشروع، والجهاز، ومصادر النماذج المحلية لفريق المهمة بمفاتيحها */
+function runContext(session: RouteContext['session'], project: { id: string; name: string; path: string }, task?: TaskRecord): RunContext {
+  const config = loadSystemConfig();
+  const locals: Record<string, { baseUrl: string; token: string; model: string }> = {};
+  const engines = task ? Object.values(task.roles).filter((e) => e.startsWith('local:')) : [];
+  if (engines.length) {
+    const sources = listModelSources(config, session?.vault.secrets ?? []);
+    for (const engine of engines) {
+      const m = /^local:([^:]+):(.+)$/.exec(engine);
+      const src = m ? sources.find((x) => x.id === m[1]) : undefined;
+      if (src && m) locals[engine] = { baseUrl: src.url.replace(/\/+$/, ''), token: src.apiKey ?? '', model: m[2] };
+    }
+  }
+  return { bk: bkOf(session), projectPath: project.path, projectName: project.name, device: thisDevice(), locals, claudeCliPath: config.aiConfig.claudeCliPath || undefined };
+}
+
+function taskOf(session: RouteContext['session'], id: string) {
+  const t = readBridge(bkOf(session)).tasks.get(id);
+  if (!t) throw new HttpError(404, 'المهمة غير موجودة.');
+  return { task: t, project: projectOf(t.projectId) };
+}
+
+function fail(err: unknown): never {
+  if (err instanceof HttpError) throw err;
+  if (err instanceof DirtyRepoError) throw new HttpError(409, err.message, { needsDirtyChoice: true, dirty: { count: err.state.dirtyCount, branch: err.state.branch, files: err.state.dirtyFiles } });
+  throw new HttpError(400, err instanceof Error ? err.message.split('\n')[0] : String(err));
 }
 
 function bkOf(session: RouteContext['session']): Buffer {
@@ -65,6 +106,8 @@ export function getRoomRoutes(): RouteDefinition[] {
       ...commander,
       handler: ({ res, query, session }) => {
         const project = projectOf(query.get('projectId'));
+        // 5.6.0: مهمة «تعمل» هنا بلا محرّك عامل ← «متوقفة» (القرار 15)
+        recoverStaleTasks({ bk: bkOf(session), device: thisDevice() }, project.id);
         const data = readBridge(bkOf(session));
         const details = getProjectDetails(project) as { project: Record<string, unknown>; report: Record<string, unknown>; changelog: string[]; conversations: Array<{ file: string; title: string; modifiedAt: string }> };
         sendJson(res, 200, {
@@ -209,14 +252,102 @@ export function getRoomRoutes(): RouteDefinition[] {
       method: 'POST',
       path: '/api/room/task/cancel',
       ...commander,
-      handler: ({ res, body, session }) => {
+      handler: async ({ res, body, session }) => {
         try {
-          const t = cancelTask(bkOf(session), readString(body, 'id', 20));
+          const id = readString(body, 'id', 20);
+          if (isTaskRunning(id)) {
+            const { task, project } = taskOf(session, id);
+            await stopTask(runContext(session, project, task), id);
+          }
+          const t = cancelTask(bkOf(session), id);
           sendJson(res, 200, { ok: true, messageAr: `✖️ أُلغيت المهمة «${t.title}». ${t.statusNoteAr}` });
         } catch (err) {
-          if (err instanceof HttpError) throw err;
-          throw new HttpError(400, err instanceof Error ? err.message : String(err));
+          fail(err);
         }
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/room/task',
+      ...commander,
+      handler: ({ res, query, session }) => {
+        const { task } = taskOf(session, query.get('id') ?? '');
+        sendJson(res, 200, { task: taskView(task), here: task.runDevice.id === thisDevice().id });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/room/task/start',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const { task, project } = taskOf(session, readString(body, 'id', 20));
+        const dirtyAction = body.dirtyAction === 'commit' || body.dirtyAction === 'stash' ? body.dirtyAction : null;
+        try {
+          const t = startTask(runContext(session, project, task), task.id, dirtyAction);
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: `▶️ بدأ مدير العمل «${t.title}» على هذا الجهاز. ستصلك الخطوات في الغرفة، وتنبيه حين تنتظرك.` });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/room/task/decide',
+      ...commander,
+      handler: ({ res, body, session }) => {
+        const { task, project } = taskOf(session, readString(body, 'id', 20));
+        const kind = body.kind === 'redo' ? 'redo' : body.kind === 'approve' ? 'approve' : null;
+        if (!kind) throw new HttpError(400, 'القرار غير صالح.');
+        try {
+          const t = decideStep(runContext(session, project, task), task.id, readString(body, 'stepId', 20), kind, readString(body, 'noteAr', 4000));
+          sendJson(res, 200, { ok: true, task: taskView(t), messageAr: t.status === 'done' ? `✅ اكتملت «${t.title}».` : kind === 'approve' ? '✅ اعتمدتها، ويكمل مدير العمل.' : '↩️ أُعيدت بملاحظتك، ويكمل مدير العمل.' });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/room/task/stop',
+      ...commander,
+      handler: async ({ res, body, session }) => {
+        const { task, project } = taskOf(session, readString(body, 'id', 20));
+        try {
+          const t = await stopTask(runContext(session, project, task), task.id);
+          sendJson(res, 200, { ok: true, messageAr: t ? `⏹️ أُوقفت «${t.title}». «▶️ أكمل» يعيدها حيث كانت.` : 'المهمة منتهية.' });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/room/task/diff',
+      ...commander,
+      handler: ({ res, query, session }) => {
+        const { task, project } = taskOf(session, query.get('id') ?? '');
+        const step = task.steps.find((s) => s.id === query.get('stepId'));
+        if (!step || !step.commit) throw new HttpError(404, 'لا تغييرات مودَعة لهذه الخطوة.');
+        if (task.runDevice.id !== thisDevice().id) throw new HttpError(400, `الفرق في مستودع «${task.runDevice.name}». يُعرض هنا بعد الرفع (5.7.0).`);
+        try {
+          sendJson(res, 200, { diff: commitDiff(project.path, step.commit, 200000) });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/room/badges',
+      ...commander,
+      handler: ({ res, session }) => {
+        const out: Record<string, { waiting: number; running: number }> = {};
+        for (const t of readBridge(bkOf(session)).tasks.values()) {
+          if (t.status !== 'waiting' && t.status !== 'running') continue;
+          out[t.projectId] ??= { waiting: 0, running: 0 };
+          out[t.projectId][t.status] += 1;
+        }
+        sendJson(res, 200, { badges: out });
       },
     },
   ];

@@ -119,6 +119,7 @@ export function createTask(bk: Buffer, input: NewTaskInput, dir: string = resolv
       status: 'ready',
       statusNoteAr: 'جاهزة للتشغيل. «مدير العمل» يشغّل الفريق في الإصدار التالي (5.6.0).',
       steps: [],
+      waiting: null,
       handoff: null,
       createdOn: input.thisDevice.name,
       createdAt: now.toISOString(),
