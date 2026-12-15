@@ -30,7 +30,7 @@
     <h2>1. النداء (50 مرة لكل اسم)</h2>
     <p class="soft">اختر الاسم والمكان، ثم اضغط «ابدأ» وقل الاسم كلما طُلب منك. يتوقف وحده عند اكتمال عدد المكان.</p>
     <div class="row">
-      <select id="name" aria-label="الاسم"><option>سوسو</option><option>سندس</option></select>
+      <select id="name" aria-label="الاسم"><option>سندوسة</option><option>سندس</option><option>سوسو</option></select>
       <select id="place" aria-label="المكان"><option value="near">قريب من الجهاز (20)</option><option value="far">بعيد، نحو 3 أمتار (15)</option><option value="tv">مع تلفاز يعمل (15)</option></select>
       <button class="main" id="wakeGo">ابدأ</button><button id="wakeUndo">احذف آخر محاولة</button>
     </div>
@@ -58,7 +58,7 @@
 
   <section>
     <h2>4. جو البيت (8 ساعات)</h2>
-    <p class="soft">اترك الجهاز على الشحن والغطاء مفتوح، ولا تنادِ «سندس» ولا «سوسو» أثناءها. تُعدّ الإنذارات للاسمين معاً. لا يُحفظ صوت ولا نص: أعداد وأوقات فقط.</p>
+    <p class="soft">اترك الجهاز على الشحن والغطاء مفتوح، ولا تقل الأسماء المجرَّبة أثناءها. تُعدّ الإنذارات للأسماء كلها معاً. لا يُكتب الكلام نصاً ولا يُحفظ صوت: أعداد وأوقات فقط.</p>
     <div class="row"><label>الساعات <input type="number" id="hours" min="0.1" max="12" step="0.1" value="8"></label>
       <select id="note" aria-label="الجو"><option>جو البيت المعتاد</option><option>غرفة هادئة</option><option>تلفاز يعمل</option></select><button class="main" id="ambGo">ابدأ</button></div>
     <table><thead><tr><th>البداية</th><th>الجو</th><th>المدة</th><th>جمل سُمعت</th><th>إنذار خاطئ</th><th>المعالج</th></tr></thead><tbody id="ambTable"></tbody></table>
@@ -92,7 +92,7 @@ async function act(body) {
 function rows(id, list) {
   $(id).replaceChildren(...list.map((cells) => { const tr = document.createElement('tr'); cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.append(td); }); return tr; }));
 }
-// النداءات قبل 5.8.6 كلها «سندس» بلا حقل اسم
+// النداءات قبل 5.8.6 كلها «سندس» بلا حقل اسم، وقبل 5.8.7 كانت بطريقة أول الكلام
 const tries = (name, place) => state.results.wake.filter((w) => (w.name || 'سندس') === name && w.place === place);
 const nextCommand = () => state.commands.findIndex((_, i) => !state.results.commands.some((c) => c.index === i));
 
@@ -108,7 +108,7 @@ function render() {
   $('wakeUndo').disabled ||= !r.wake.length;
   $('wakeSay').textContent = state.mode === 'wake' && state.info.ready ? `قل: ${state.info.name}` : auto ? 'استعد…' : '';
   const last = r.wake.at(-1);
-  $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? `✅ سُمع الاسم${last.score >= -6 ? ' بمطابقة الصوت' : ''}` : '❌ فات'}${last.text ? `، وكُتب «${last.text}» في ${last.understandSeconds} ث` : '، ولم يُلتقط كلام'}` : '';
+  $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? '✅ سُمع الاسم' : '❌ فات'}، والمكتوب من المقطع كله: «${last.text || 'لا شيء'}»` : '';
   rows('wakeTable', state.names.flatMap((n) => Object.keys(GOAL).map((p) => { const t = tries(n, p), h = t.filter((w) => w.heard).length; return [n, PLACE[p], `${t.length} من ${GOAL[p]}`, h, t.length - h]; })));
 
   const heard = state.info.text !== undefined && idle;
@@ -123,7 +123,7 @@ function render() {
   $('consent').parentElement.hidden = $('who').value === 'commander';
   $('voiceHeard').textContent = state.mode === 'voice' ? `اكتمل ${state.info.got || 0} من ${state.voiceSamples}` : '';
   rows('voiceTable', Object.entries(state.voices).map(([w, v]) => [WHO[w], v.count, v.min, v.mean, v.max]));
-  rows('ambTable', r.ambient.map((a) => [a.startedAt, a.note, `${Math.floor(a.seconds / 3600)}:${String(Math.floor(a.seconds / 60) % 60).padStart(2, '0')}`, a.segments, a.alarms ? state.names.map((n) => `${n}: ${a.alarms[n]}`).join('، ') : `سندس: ${a.nameAnywhere}`, `${a.cpuPercent}%`]));
+  rows('ambTable', r.ambient.map((a) => [a.startedAt, a.note, `${Math.floor(a.seconds / 3600)}:${String(Math.floor(a.seconds / 60) % 60).padStart(2, '0')}`, a.segments, a.alarms ? state.names.map((n) => `${n}: ${a.alarms[n] ?? '-'}`).join('، ') : `سندس: ${a.nameAnywhere}`, `${a.cpuPercent}%`]));
 }
 $('stop').onclick = () => { auto = false; act({ action: 'stop' }); };
 $('wakeGo').onclick = () => { auto = true; seen = -1; step(); };

@@ -38,12 +38,22 @@ SILENCE = 0.5  # ثوانٍ من الصمت تعني أن الجملة انته�
 COMMAND_SILENCE = 0.9  # وفي الأوامر أطول، حتى لا تقطع السكتة القصيرة الأمر إلى جزأين
 LEAD = 10  # عدد المقاطع (نحو 0.3 ثانية) التي تُضاف قبل الكلام: الكاشف يتأخر فيقصّ أول حرف
 WAKE_SECONDS = 5.0
-# أقل درجة لمطابقة الصوت بالاسم (لوغاريتم الاحتمال). من قياس 2026-12-15: النداءات فوق -5 غالباً، وأقرب أمر عادي عند -16.8
-NAME_SCORE = -6.0
+# أقل درجة لمطابقة الصوت بالاسم (لوغاريتم الاحتمال). من قياس 2026-12-15: نداءات القائد الخمسون بـ«سندوسة» فوق -3
+NAME_SCORE = -4.0
+CLOSE_SCORE = -9.0  # وما بينهما يُعدّ «قريباً» في جو البيت، لنعرف هل العتبة في مكانها
+SPOT_BLOCKS = 41  # يُبحث عن الاسم في آخر 1.3 ثانية
+SPOT_EVERY = 10  # كل 0.32 ثانية ما دام هناك كلام
+SAME_CALL = 3.0  # ثوانٍ: النداء الواحد يطابق في أكثر من مقطع متتالٍ، فيُعدّ مرة
 VOICE_SAMPLES = 8
 
-SONDOS, SOSO = "سندس", "سوسو"
-NAMES = (SONDOS, SOSO)
+# الأسماء المجرَّبة، وكتاباتها التي تقابل نطقها
+NAMES = {
+    "سندوسة": ("سندوسة", "سندوس", "صندوسة", "يا سندوسة"),  # آخرها يخفت في النطق، فيسمعه النموذج «سندوس»
+    "سندس": ("سندس", "صندوس", "يا سندس"),
+    "سوسو": ("سوسو", "صوصو", "يا سوسو"),
+}
+# كلمات عادية تشبه الأسماء: لا يُقبل الاسم إن كانت إحداها أقرب إلى الصوت
+RIVALS = ("سنبوسة", "سنبوس")
 
 COMMANDS = [
     "افتحي المهام", "ما مهام اليوم؟", "أضيفي مهمة: الاتصال بالمحاسب غداً", "ابدئي المؤقت", "أوقفي المؤقت",
@@ -64,26 +74,9 @@ def normalize(text):
     return re.sub(r"[^\w\s]", " ", text).split()
 
 
-def is_name(word, name=SONDOS):
-    """Hint بالعربي: هل الكلمة هي الاسم أو كتابة قريبة منه (صندس، ساندوس، سندوس، سندز؛ أو صوصو، سوسوا)؟"""
-    word = re.sub(r"[صزث]", "س", word)
-    if name == SOSO:
-        return word in ("سوسو", "سوسوا")  # بلا تساهل في الحروف: «سوس» و«أساس» كلمات أخرى
-    word = re.sub(r"[ضظ]", "د", word)
-    return re.sub(r"[اوي]", "", word) == "سندس"
-
-
-def name_position(text, name=SONDOS):
-    """Hint بالعربي: موضع الاسم بين الكلمات (0 = الأولى)، أو -1 إن لم يُذكر."""
-    for i, word in enumerate(normalize(text)):
-        if is_name(word, name):
-            return i
-    return -1
-
-
-def is_wake(text, score, name=SONDOS):
-    """Hint بالعربي: النداء سُمع إن كُتب الاسم، أو إن طابق الصوتُ الاسمَ ولو كُتب كلمة أخرى (مثل «صندوق»)."""
-    return name_position(text, name) >= 0 or score >= NAME_SCORE
+def beat(score, rival):
+    """Hint بالعربي: درجة الاسم، أو -99 إن كانت كلمة عادية تشبهه أقرب منه إلى الصوت."""
+    return floor_score(score) if score > rival or score < CLOSE_SCORE else -99.0
 
 
 def floor_score(score):
@@ -113,12 +106,6 @@ class Nano:
 
     PROMPT = ["\u2581", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>", "<|ar|>"]
     END = 3
-    # الأسماء كما تُنطق، برموز النموذج. النموذج يميل إلى الكلمات الشائعة، فنسأله عن الاسم نفسه بدل أن يختار
-    SOUNDS = {
-        SONDOS: (("\u2581س", "ن", "د", "س"), ("\u2581ص", "ن", "د", "و", "س"), ("\u2581يا", "\u2581س", "ن", "د", "س")),
-        SOSO: (("\u2581س", "و", "س", "و"), ("\u2581ص", "و", "ص", "و"), ("\u2581يا", "\u2581س", "و", "س", "و")),
-    }
-
     def __init__(self, folder, threads):
         import kaldi_native_fbank
         import numpy
@@ -140,8 +127,19 @@ class Nano:
                 ids[token] = int(number)
         self.tokens = {number: token for token, number in ids.items()}
         self.prompt = [ids[token] for token in self.PROMPT]
-        self.names = {name: [[ids[token] for token in sound] for sound in sounds] for name, sounds in self.SOUNDS.items()}
+        self.rivals = [self.pieces("\u2581" + word, ids) for word in RIVALS]
+        # كل كتابة برموز النموذج، الأطول فالأطول
+        self.names = {name: [self.pieces("\u2581" + word.replace(" ", "\u2581"), ids) for word in words] for name, words in NAMES.items()}
         self.cache_shape = [d if isinstance(d, int) else 1 for d in self.decoder.get_inputs()[1].shape]
+
+    @staticmethod
+    def pieces(word, ids):
+        found = []
+        while word:
+            size = next(n for n in range(len(word), 0, -1) if word[:n] in ids)
+            found.append(ids[word[:size]])
+            word = word[size:]
+        return tuple(found)
 
     def features(self, samples):
         np = self.np
@@ -172,15 +170,11 @@ class Nano:
                        for p in re.split(r"(<0x[0-9A-Fa-f]{2}>)", joined))
         return raw.decode("utf-8", errors="replace").replace("\u2581", " ").strip()
 
-    def transcribe(self, samples):
-        return self.listen(samples, False)[0]
-
-    def listen(self, samples, with_name=True):
-        """Hint بالعربي: النص، ودرجة مطابقة أول الكلام لكل اسم (0 = تطابق تام، والأقل أبعد)."""
+    def start(self, samples):
+        """Hint بالعربي: يجهّز الصوت للمفكّك. يرجع حالة البداية، ودالة تضيف رموزاً إليها، وعدد الرموز الممكن."""
         np = self.np
         mel = self.features(samples)
         cross_k, cross_v = self.encoder.run(None, {self.encoder.get_inputs()[0].name: mel})
-        empty = np.zeros(self.cache_shape, dtype="float32")
 
         def decode(step, offset, keys, values):
             logits, keys, values = self.decoder.run(None, {
@@ -188,33 +182,42 @@ class Nano:
                 "n_layer_cross_k": cross_k, "n_layer_cross_v": cross_v, "offset": np.array(offset, dtype="int64")})
             return logits[0, -1], keys, values
 
-        first = decode(self.prompt, 0, empty, empty)
-        out = []
+        empty = np.zeros(self.cache_shape, dtype="float32")
         budget = min(max(32, int(mel.shape[2] / 100 * 12)), self.cache_shape[3] - len(self.prompt))
-        logits, keys, values = first
+        return decode(self.prompt, 0, empty, empty), decode, budget
+
+    def transcribe(self, samples):
+        (logits, keys, values), decode, budget = self.start(samples)
+        out = []
         while len(out) < budget:
             best = int(logits.argmax())
             if best == self.END:
                 break
             out.append(best)
             logits, keys, values = decode([best], len(self.prompt) + len(out) - 1, keys, values)
-        scores = {}
-        for name, sounds in self.names.items() if with_name else ():
-            scores[name] = floor_score(max(self.sound_score(sound, first, decode) for sound in sounds))
-        return self.text(out), scores
+        return self.text(out)
 
-    def sound_score(self, sound, first, decode):
-        """Hint بالعربي: لوغاريتم احتمال أن يبدأ الكلام بهذه الرموز."""
-        logits, keys, values = first
-        total = 0.0
-        for i, token in enumerate(sound):
-            peak = float(logits.max())
-            total += float(logits[token]) - peak - float(self.np.log(self.np.exp(logits.astype("float64") - peak).sum()))
-            if total < NAME_SCORE:
-                break  # ابتعد عن الاسم: لا داعي لإكماله
-            if i + 1 < len(sound):
-                logits, keys, values = decode([token], len(self.prompt) + i, keys, values)
-        return total
+    def spot(self, samples):
+        """Hint بالعربي: درجة مطابقة الصوت لكل اسم (0 = تطابق تام، والأقل أبعد). لا يُكتب أي نص.
+        النموذج وهو يكتب يميل إلى الكلمات الشائعة («صندوق» بدل «سندس»)، فنسأله عن احتمال الاسم نفسه."""
+        np = self.np
+        first, decode, _ = self.start(samples)
+        states = {(): (first, 0.0)}  # البدايات المشتركة بين الأسماء تُحسب مرة واحدة
+
+        def reach(sound):
+            if sound not in states:
+                (logits, keys, values), total = reach(sound[:-1])
+                if total >= CLOSE_SCORE:
+                    peak = float(logits.max())
+                    total += float(logits[sound[-1]]) - peak - float(np.log(np.exp(logits.astype("float64") - peak).sum()))
+                state = (logits, keys, values)
+                if total >= CLOSE_SCORE and any(len(s) > len(sound) and s[: len(sound)] == sound for group in (*self.names.values(), self.rivals) for s in group):
+                    state = decode([sound[-1]], len(self.prompt) + len(sound) - 1, keys, values)
+                states[sound] = (state, total)
+            return states[sound]
+
+        rival = max(reach(sound)[1] for sound in self.rivals)
+        return {name: beat(max(reach(sound)[1] for sound in sounds), rival) for name, sounds in self.names.items()}
 
 
 class Engine:
@@ -228,7 +231,7 @@ class Engine:
         self.sherpa = sherpa_onnx
         started = time.time()
         nano = Nano(MODELS / NANO, threads)
-        self.transcribe, self.hear = nano.transcribe, nano.listen
+        self.transcribe, self.spot = nano.transcribe, nano.spot
         self.speaker = sherpa_onnx.SpeakerEmbeddingExtractor(
             sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(MODELS / SPEAKER), num_threads=1)
         )
@@ -333,12 +336,14 @@ class Lab:
             if mode == "ambient":
                 self.keep_awake(True)
                 record = {"startedAt": time.strftime("%Y-%m-%d %H:%M"), "note": info["note"], "seconds": 0, "speechSeconds": 0,
-                          "segments": 0, "alarms": dict.fromkeys(NAMES, 0), "alarmTimes": [], "cpuPercent": 0}
+                          "segments": 0, "alarms": dict.fromkeys(NAMES, 0), "close": dict.fromkeys(NAMES, 0), "alarmTimes": [], "cpuPercent": 0}
                 with self.lock:
                     self.results["ambient"].append(record)
             vad = self.engine.new_vad(COMMAND_SILENCE if mode == "command" else SILENCE)
             recent = collections.deque(maxlen=400)  # آخر 13 ثانية في الذاكرة فقط
-            count = 0
+            count = spotted = 0
+            last = {}  # آخر وقت سُمع فيه كل اسم
+            best = float("-inf")
             with sounddevice.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=WINDOW,
                                          callback=lambda data, *_: audio.put(data[:, 0].copy())):
                 saved = started = time.time()
@@ -361,11 +366,22 @@ class Lab:
                                 self.save()
                         if now - started >= info["hours"] * 3600:
                             break
-                    if mode == "wake" and now - started > WAKE_SECONDS and not vad.is_speech_detected():
-                        self.finish_wake(info, "", None, 0, {})
+                    if mode in ("wake", "ambient") and vad.is_speech_detected() and count - spotted >= SPOT_EVERY:
+                        spotted = count
+                        began = time.time()
+                        scores = self.engine.spot(self.engine.np.concatenate(list(recent)[-SPOT_BLOCKS:]))
+                        if mode == "ambient":
+                            self.count_alarms(record, scores, last, now)
+                        else:
+                            best = max(best, scores[info["name"]])
+                            if best >= NAME_SCORE:
+                                self.finish_wake(info, best, recent, round(time.time() - began, 2))
+                                break
+                    if mode == "wake" and count * WINDOW / RATE >= WAKE_SECONDS:
+                        self.finish_wake(info, best, recent, 0)
                         break
                     done = False
-                    while not vad.empty() and self.active(run):
+                    while mode != "wake" and not vad.empty() and self.active(run):
                         samples = with_lead(self.engine.np, recent, count, vad.front.start, vad.front.samples)
                         vad.pop()
                         done = self.on_speech(mode, info, samples, record) or done
@@ -393,37 +409,35 @@ class Lab:
                 bucket.append(vector)
                 info["got"] = info.get("got", 0) + 1
                 return info["got"] >= VOICE_SAMPLES
-        text, scores = self.engine.hear(samples)
-        seconds = round(time.time() - began, 2)
         if mode == "ambient":
             record["segments"] += 1
             record["speechSeconds"] = round(record["speechSeconds"] + len(samples) / RATE)
-            for name in NAMES:
-                if is_wake(text, scores[name], name):
-                    record["alarms"][name] += 1
-                    record["alarmTimes"].append(f"{time.strftime('%H:%M:%S')} {name}")
             return False
-        if mode == "wake":
-            heard = is_wake(text, scores[info["name"]], info["name"])
-            if not heard and info["place"] == "tv" and time.time() - info["at"] < WAKE_SECONDS:
-                return False  # قد تكون الجملة من التلفاز: ننتظر بقية المهلة
-            self.finish_wake(info, text, samples, seconds, scores)
-            return True
-        info["text"] = text
-        info["understandSeconds"] = seconds
+        info["text"] = self.engine.transcribe(samples)
+        info["understandSeconds"] = round(time.time() - began, 2)
         info["samples"] = samples
         return True
 
-    def finish_wake(self, info, text, samples, seconds, scores):
-        name = info["name"]
-        score = scores.get(name, -99.0)
+    def count_alarms(self, record, scores, last, now):
+        """Hint بالعربي: في جو البيت: الاسم الذي يطابق مقاطع متتالية يُعدّ مرة واحدة."""
+        for name, score in scores.items():
+            if score >= NAME_SCORE:
+                if now - last.get(name, 0) > SAME_CALL:
+                    record["alarms"][name] += 1
+                    record["alarmTimes"].append(f"{time.strftime('%H:%M:%S')} {name} {score}")
+                last[name] = now
+            elif score >= CLOSE_SCORE and now - last.get(name, 0) > SAME_CALL:
+                record["close"][name] += 1
+
+    def finish_wake(self, info, score, recent, seconds):
+        """Hint بالعربي: يُحفظ كل ما سُمع منذ «قل»، وفي الفائت أيضاً: منه نعرف لماذا فات."""
+        samples = self.engine.np.concatenate(list(recent))
+        text = self.engine.transcribe(samples)
         with self.lock:
-            file = ""
-            if samples is not None:
-                file = f"wake-{int(time.time() * 1000)}.wav"
-                self.save_wav(file, samples)
-            self.results["wake"].append({"name": name, "place": info["place"], "heard": is_wake(text, score, name), "score": score, "text": text,
-                                         "understandSeconds": seconds, "file": file})
+            file = f"wake-{int(time.time() * 1000)}.wav"
+            self.save_wav(file, samples)
+            self.results["wake"].append({"name": info["name"], "place": info["place"], "heard": score >= NAME_SCORE, "score": max(score, -99.0),
+                                         "text": text, "understandSeconds": seconds, "file": file, "method": "spot"})
 
     def judge(self, index, ok):
         """Hint بالعربي: القائد يحكم: هل فُهم الأمر كما قاله؟"""
@@ -479,7 +493,7 @@ class Lab:
             return {
                 "mode": self.mode, "error": self.error, "loadSeconds": self.engine.load_seconds, "silence": SILENCE,
                 "info": {k: v for k, v in self.info.items() if k != "samples"},
-                "results": self.results, "names": NAMES, "voices": self.voice_scores(), "commands": COMMANDS, "voiceSamples": VOICE_SAMPLES,
+                "results": self.results, "names": list(NAMES), "voices": self.voice_scores(), "commands": COMMANDS, "voiceSamples": VOICE_SAMPLES,
             }
 
     def action(self, body):
@@ -491,7 +505,7 @@ class Lab:
                 raise ValueError("مكان غير معروف")
             if body.get("name") not in NAMES:
                 raise ValueError("اسم غير معروف")
-            self.start("wake", {"name": body["name"], "place": place, "at": time.time()})
+            self.start("wake", {"name": body["name"], "place": place})
         elif name == "command":
             index = body.get("index")
             if not isinstance(index, int) or not 0 <= index < len(COMMANDS):
@@ -571,19 +585,15 @@ def make_handler(lab, token, page):
 
 def self_check():
     """Hint بالعربي: فحص المنطق بلا مكتبات ولا ميكروفون (يشغّله الاختبار الدائم 64)."""
-    for text in ("سندس", "يا سندس، ما مهام اليوم؟", "سُنْدُس افتحي المهام", "صندس", "ساندوس", "سنودس", "سوندس", "سندوس."):
-        assert name_position(text) >= 0, text
-    for text in ("", "السند والهند", "سند", "هندسة المشروع", "مهندس", "اشتريت الخبز", "سندويش"):
-        assert name_position(text) == -1, text
-    assert name_position("يا سندس") == 1
-    for text in ("سوسو", "يا صوصو", "سوسو، افتحي المهام"):
-        assert name_position(text, SOSO) >= 0 and name_position(text) == -1, text
-    for text in ("سوس", "أساس المشروع", "السوسن", "سندس", "شو صار", "سووا العشاء"):
-        assert name_position(text, SOSO) == -1, text
-    assert is_wake("صندوق", -2.0), "الاسم سُمع ولو كُتب كلمة أخرى"
-    assert is_wake("سندس", float("-inf"))
-    assert not is_wake("كلام", floor_score(NAME_SCORE - 0.03)) and floor_score(float("-inf")) == float("-inf")
-    assert not is_wake("افتحي الصندوق", -20.0) and not is_wake("صندوق", float("-inf"))
+    assert normalize("سُنْدُس، أَين؟") == ["سندس", "اين"] and normalize(" ؟.") == []
+    assert beat(-1.0, -3.0) == -1.0 and beat(-2.0, -0.5) == -99.0
+    assert floor_score(NAME_SCORE - 0.03) < NAME_SCORE and floor_score(float("-inf")) == float("-inf")
+    assert Nano.pieces("\u2581سندس", {"\u2581س": 1, "ن": 2, "د": 3, "س": 4, "ند": 5}) == (1, 5, 4)
+    record = {"alarms": dict.fromkeys(NAMES, 0), "close": dict.fromkeys(NAMES, 0), "alarmTimes": []}
+    last = {}
+    for now, score in ((10, -2.0), (10.3, -1.0), (10.6, -8.0), (20, -8.0), (30, -20.0), (40, -3.9)):
+        Lab.count_alarms(None, record, {"سندوسة": score, "سوسو": -20.0}, last, now)
+    assert record["alarms"] == {"سندوسة": 2, "سندس": 0, "سوسو": 0} and record["close"]["سندوسة"] == 1 and len(record["alarmTimes"]) == 2
     assert allowed_request("127.0.0.1:5", 5, "t", "t")
     assert not allowed_request("evil.example:5", 5, "t", "t")
     assert not allowed_request("127.0.0.1:5", 5, "t", "x")
