@@ -75,6 +75,7 @@ import { runDeviceJoinTests } from './60-device-join.test.ts';
 import { runSyncAfterJoinTests } from './61-sync-after-join.test.ts';
 import { runHandoffContinuityTests } from './62-handoff-continuity.test.ts';
 import { runRemoteRunTests } from './63-remote-run.test.ts';
+import { runListenLabTests } from './64-listen-lab.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -400,6 +401,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '63. اختبارات التشغيل على جهاز آخر (أمر task-run الموقّع، وأول تشغيل ينشئ الفرع على جهاز التنفيذ ويرفعه، والقرار من جهاز آخر ثم الإكمال هناك بالمحرّك المحلي، والإيقاف، ولا يُسأل أحد هناك، والأمر المتأخر، وانقطاع جهاز التنفيذ، و«أين وصلنا» تحفظ من رفع)',
       file: 'tests/63-remote-run.test.ts',
       runner: runRemoteRunTests,
+    },
+    {
+      name: '64. اختبارات أدوات السماع لـ«سندس» (التنزيل بالبصمة، وكشف الاسم، وحماية صفحة القياس)',
+      file: 'tests/64-listen-lab.test.ts',
+      runner: runListenLabTests,
     },
   ];
 

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تجربة سماع سندس</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f6f4; --card: #fff; --ink: #1d2421; --soft: #5b6661; --line: #d8deda; --main: #17624b; --on: #fff; --bad: #a8322a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141917; --card: #1d2421; --ink: #e9eeeb; --soft: #a0aca6; --line: #35403b; --main: #7fd1b2; --on: #10201a; --bad: #f09a92; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.7 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; } h2 { font-size: 20px; margin: 0 0 4px; } p { margin: 4px 0 12px; } .soft { color: var(--soft); font-size: 15px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 18px; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.main { background: var(--main); border-color: var(--main); color: var(--on); } button.danger { color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; } button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+  select, input[type=number] { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  .say { font-size: 30px; font-weight: 600; margin: 8px 0; } .heard { min-height: 30px; }
+  #status { position: sticky; top: 0; z-index: 1; margin-top: 14px; padding: 10px 16px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+  #status button { margin-inline-start: 12px; } #status.live { background: var(--main); border-color: var(--main); color: var(--on); } #status.error { color: var(--bad); border-color: var(--bad); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: start; padding: 5px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+</style>
+<main>
+  <h1>تجربة سماع سندس</h1>
+  <p class="soft">كل شيء على هذا الجهاز، بلا إنترنت. الميكروفون يعمل فقط حين يقول الشريط التالي إنه يسمع.</p>
+  <div id="status"><span id="statusText" role="status">جارٍ الاتصال…</span> <button id="stop" hidden>أوقف</button></div>
+
+  <section>
+    <h2>1. النداء (50 مرة)</h2>
+    <p class="soft">اختر المكان، ثم اضغط «ابدأ» وقل «سندس» كلما طُلب منك. يتوقف وحده عند اكتمال عدد المكان.</p>
+    <div class="row">
+      <select id="place" aria-label="المكان"><option value="near">قريب من الجهاز (20)</option><option value="far">بعيد، نحو 3 أمتار (15)</option><option value="tv">مع تلفاز يعمل (15)</option></select>
+      <button class="main" id="wakeGo">ابدأ</button><button id="wakeUndo">احذف آخر محاولة</button>
+    </div>
+    <div class="say" id="wakeSay"></div><div class="heard" id="wakeHeard"></div>
+    <table><thead><tr><th>المكان</th><th>المحاولات</th><th>سُمع</th><th>فات</th></tr></thead><tbody id="wakeTable"></tbody></table>
+  </section>
+
+  <section>
+    <h2>2. الأوامر (40 أمراً)</h2>
+    <p class="soft">قل معنى الجملة بلهجتك كما تتكلم عادة، ثم احكم: هل النص المكتوب يكفي لفهم ما قلت؟</p>
+    <div class="soft" id="cmdCount"></div><div class="say" id="cmdSay"></div><div class="heard" id="cmdHeard"></div>
+    <div class="row"><button class="main" id="cmdGo">تكلّم</button><button id="cmdYes">فُهم صحيحاً</button><button id="cmdNo">فُهم خطأ</button></div>
+  </section>
+
+  <section>
+    <h2>3. الأصوات</h2>
+    <p class="soft">يتكلم صاحب الصوت طبيعياً حتى تكتمل 8 جمل، كل جملة ثانيتان أو أكثر وبينها سكتة. ابدأ بصوت القائد. تُحفظ البصمة فقط، لا التسجيل.</p>
+    <div class="row">
+      <select id="who" aria-label="صاحب الصوت"><option value="commander">القائد</option><option value="wife">الزوجة</option><option value="other1">شخص آخر 1</option><option value="other2">شخص آخر 2</option></select>
+      <label><input type="checkbox" id="consent"> صاحب الصوت موافق</label><button class="main" id="voiceGo">ابدأ</button>
+    </div>
+    <div class="heard" id="voiceHeard"></div>
+    <table><thead><tr><th>الصوت</th><th>الجمل</th><th>أقل تشابه</th><th>المتوسط</th><th>أعلى تشابه</th></tr></thead><tbody id="voiceTable"></tbody></table>
+  </section>
+
+  <section>
+    <h2>4. جو البيت (8 ساعات)</h2>
+    <p class="soft">اترك الجهاز على الشحن والغطاء مفتوح، ولا تنادِ «سندس» أثناءها. لا يُحفظ صوت ولا نص: أعداد وأوقات فقط.</p>
+    <div class="row"><label>الساعات <input type="number" id="hours" min="0.1" max="12" step="0.1" value="8"></label>
+      <select id="note" aria-label="الجو"><option>جو البيت المعتاد</option><option>غرفة هادئة</option><option>تلفاز يعمل</option></select><button class="main" id="ambGo">ابدأ</button></div>
+    <table><thead><tr><th>البداية</th><th>الجو</th><th>المدة</th><th>جمل سُمعت</th><th>إنذار خاطئ</th><th>المعالج</th></tr></thead><tbody id="ambTable"></tbody></table>
+  </section>
+
+  <section>
+    <h2>حذف التسجيلات والنتائج</h2>
+    <p class="soft">بعد أن تُكتب النتائج في التقرير، احذف المقاطع والبصمات والأعداد من الجهاز.</p>
+    <button class="danger" id="del">احذف كل شيء</button>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const token = location.hash.slice(1);
+const GOAL = { near: 20, far: 15, tv: 15 };
+const PLACE = { near: 'قريب', far: 'بعيد', tv: 'مع تلفاز' };
+const WHO = { commander: 'القائد', wife: 'الزوجة', other1: 'شخص آخر 1', other2: 'شخص آخر 2' };
+const LIVE = { wake: 'يسمع الآن: قل «سندس»', command: 'يسمع الآن: قل الأمر', voice: 'يسمع الآن: تكلم طبيعياً', ambient: 'يسمع جو البيت الآن' };
+let state = null, auto = false, seen = -1, failure = '';
+
+async function call(path, body) {
+  const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-Lab-Token': token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+async function act(body) {
+  try { failure = ''; state = await call('/action', body); } catch (err) { failure = err.message; auto = false; }
+  render();
+}
+function rows(id, list) {
+  $(id).replaceChildren(...list.map((cells) => { const tr = document.createElement('tr'); cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.append(td); }); return tr; }));
+}
+const tries = (place) => state.results.wake.filter((w) => w.place === place);
+const nextCommand = () => state.commands.findIndex((_, i) => !state.results.commands.some((c) => c.index === i));
+
+function render() {
+  if (!state) return;
+  const idle = state.mode === 'idle', r = state.results, error = failure || state.error;
+  $('status').className = idle ? (error ? 'error' : '') : 'live';
+  const line = idle ? (auto ? 'استعد للنداء التالي…' : error || 'الميكروفون متوقف. اختر تجربة.') : LIVE[state.mode];
+  if ($('statusText').textContent !== line) $('statusText').textContent = line;
+  $('stop').hidden = idle && !auto;
+
+  for (const id of ['wakeGo', 'wakeUndo', 'cmdGo', 'voiceGo', 'ambGo', 'del', 'place']) $(id).disabled = !idle || auto;
+  $('wakeUndo').disabled ||= !r.wake.length;
+  $('wakeSay').textContent = state.mode === 'wake' ? 'قل: سندس' : auto ? 'استعد…' : '';
+  const last = r.wake.at(-1);
+  $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? '✅ سُمع الاسم' : '❌ فات'}${last.text ? `، وكُتب «${last.text}» في ${last.understandSeconds} ث` : '، ولم يُلتقط كلام'}` : '';
+  rows('wakeTable', Object.keys(GOAL).map((p) => { const t = tries(p), h = t.filter((w) => w.heard).length; return [PLACE[p], `${t.length} من ${GOAL[p]}`, h, t.length - h]; }));
+
+  const heard = state.info.text !== undefined && idle;
+  const i = state.info.index ?? nextCommand();
+  const good = r.commands.filter((c) => c.ok).length;
+  $('cmdCount').textContent = `تم ${r.commands.length} من ${state.commands.length}، الصحيح ${good}`;
+  $('cmdSay').textContent = i < 0 ? 'اكتملت الأوامر' : state.commands[i];
+  $('cmdHeard').textContent = heard ? `كُتب: «${state.info.text || 'لا شيء'}» في ${state.info.understandSeconds} ث` : '';
+  $('cmdGo').textContent = heard ? 'أعد المحاولة' : 'تكلّم'; $('cmdGo').disabled ||= i < 0;
+  $('cmdYes').disabled = $('cmdNo').disabled = !heard;
+
+  $('consent').parentElement.hidden = $('who').value === 'commander';
+  $('voiceHeard').textContent = state.mode === 'voice' ? `اكتمل ${state.info.got || 0} من ${state.voiceSamples}` : '';
+  rows('voiceTable', Object.entries(state.voices).map(([w, v]) => [WHO[w], v.count, v.min, v.mean, v.max]));
+  rows('ambTable', r.ambient.map((a) => [a.startedAt, a.note, `${Math.floor(a.seconds / 3600)}:${String(Math.floor(a.seconds / 60) % 60).padStart(2, '0')}`, a.segments, `${a.nameAnywhere} (${a.nameFirst} في أول الجملة)`, `${a.cpuPercent}%`]));
+}
+$('stop').onclick = () => { auto = false; act({ action: 'stop' }); };
+$('wakeGo').onclick = () => { auto = true; seen = -1; step(); };
+function step() {
+  if (!auto || state.mode !== 'idle') return;
+  const place = $('place').value;
+  if (state.error || tries(place).length >= GOAL[place]) { auto = false; return render(); }
+  if (seen === state.results.wake.length) return;
+  seen = state.results.wake.length;
+  render();
+  setTimeout(() => auto && act({ action: 'wake', place }), 1500);
+}
+$('wakeUndo').onclick = () => act({ action: 'undo-wake' });
+$('cmdGo').onclick = () => act({ action: 'command', index: state.info.index ?? nextCommand() });
+$('cmdYes').onclick = () => act({ action: 'judge', index: state.info.index, ok: true });
+$('cmdNo').onclick = () => act({ action: 'judge', index: state.info.index, ok: false });
+$('who').onchange = () => { $('consent').checked = false; render(); };
+$('voiceGo').onclick = () => act({ action: 'voice', who: $('who').value, consent: $('consent').checked });
+$('ambGo').onclick = () => act({ action: 'ambient', hours: Number($('hours').value), note: $('note').value });
+$('del').onclick = () => confirm('تُحذف المقاطع والبصمات والنتائج نهائياً ولا يمكن استرجاعها. هل تحذفها؟') && act({ action: 'delete-all' });
+async function poll() {
+  try { state = await call('/state'); render(); step(); }
+  catch { auto = false; $('status').className = 'error'; $('stop').hidden = true; $('statusText').textContent = 'توقف برنامج التجربة. شغّله من جديد وافتح الرابط الذي يعطيك إياه.'; }
+  setTimeout(poll, 400);
+}
+poll();
+</script>
+</html>
