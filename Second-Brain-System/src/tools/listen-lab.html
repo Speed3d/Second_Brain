@@ -27,14 +27,15 @@
   <div id="status"><span id="statusText" role="status">جارٍ الاتصال…</span> <button id="stop" hidden>أوقف</button></div>
 
   <section>
-    <h2>1. النداء (50 مرة)</h2>
-    <p class="soft">اختر المكان، ثم اضغط «ابدأ» وقل «سندس» كلما طُلب منك. يتوقف وحده عند اكتمال عدد المكان.</p>
+    <h2>1. النداء (50 مرة لكل اسم)</h2>
+    <p class="soft">اختر الاسم والمكان، ثم اضغط «ابدأ» وقل الاسم كلما طُلب منك. يتوقف وحده عند اكتمال عدد المكان.</p>
     <div class="row">
+      <select id="name" aria-label="الاسم"><option>سوسو</option><option>سندس</option></select>
       <select id="place" aria-label="المكان"><option value="near">قريب من الجهاز (20)</option><option value="far">بعيد، نحو 3 أمتار (15)</option><option value="tv">مع تلفاز يعمل (15)</option></select>
       <button class="main" id="wakeGo">ابدأ</button><button id="wakeUndo">احذف آخر محاولة</button>
     </div>
     <div class="say" id="wakeSay"></div><div class="heard" id="wakeHeard"></div>
-    <table><thead><tr><th>المكان</th><th>المحاولات</th><th>سُمع</th><th>فات</th></tr></thead><tbody id="wakeTable"></tbody></table>
+    <table><thead><tr><th>الاسم</th><th>المكان</th><th>المحاولات</th><th>سُمع</th><th>فات</th></tr></thead><tbody id="wakeTable"></tbody></table>
   </section>
 
   <section>
@@ -57,7 +58,7 @@
 
   <section>
     <h2>4. جو البيت (8 ساعات)</h2>
-    <p class="soft">اترك الجهاز على الشحن والغطاء مفتوح، ولا تنادِ «سندس» أثناءها. لا يُحفظ صوت ولا نص: أعداد وأوقات فقط.</p>
+    <p class="soft">اترك الجهاز على الشحن والغطاء مفتوح، ولا تنادِ «سندس» ولا «سوسو» أثناءها. تُعدّ الإنذارات للاسمين معاً. لا يُحفظ صوت ولا نص: أعداد وأوقات فقط.</p>
     <div class="row"><label>الساعات <input type="number" id="hours" min="0.1" max="12" step="0.1" value="8"></label>
       <select id="note" aria-label="الجو"><option>جو البيت المعتاد</option><option>غرفة هادئة</option><option>تلفاز يعمل</option></select><button class="main" id="ambGo">ابدأ</button></div>
     <table><thead><tr><th>البداية</th><th>الجو</th><th>المدة</th><th>جمل سُمعت</th><th>إنذار خاطئ</th><th>المعالج</th></tr></thead><tbody id="ambTable"></tbody></table>
@@ -75,7 +76,7 @@ const token = location.hash.slice(1);
 const GOAL = { near: 20, far: 15, tv: 15 };
 const PLACE = { near: 'قريب', far: 'بعيد', tv: 'مع تلفاز' };
 const WHO = { commander: 'القائد', wife: 'الزوجة', other1: 'شخص آخر 1', other2: 'شخص آخر 2' };
-const LIVE = { wake: 'يسمع الآن: قل «سندس»', command: 'يسمع الآن: قل الأمر', voice: 'يسمع الآن: تكلم طبيعياً', ambient: 'يسمع جو البيت الآن' };
+const LIVE = { wake: 'يسمع الآن: قل الاسم', command: 'يسمع الآن: قل الأمر', voice: 'يسمع الآن: تكلم طبيعياً', ambient: 'يسمع جو البيت الآن' };
 let state = null, auto = false, seen = -1, failure = '';
 
 async function call(path, body) {
@@ -91,23 +92,24 @@ async function act(body) {
 function rows(id, list) {
   $(id).replaceChildren(...list.map((cells) => { const tr = document.createElement('tr'); cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.append(td); }); return tr; }));
 }
-const tries = (place) => state.results.wake.filter((w) => w.place === place);
+// النداءات قبل 5.8.6 كلها «سندس» بلا حقل اسم
+const tries = (name, place) => state.results.wake.filter((w) => (w.name || 'سندس') === name && w.place === place);
 const nextCommand = () => state.commands.findIndex((_, i) => !state.results.commands.some((c) => c.index === i));
 
 function render() {
   if (!state) return;
   const idle = state.mode === 'idle', r = state.results, error = failure || state.error;
   $('status').className = idle ? (error ? 'error' : '') : 'live';
-  const line = idle ? (auto ? 'استعد للنداء التالي…' : error || 'الميكروفون متوقف. اختر تجربة.') : LIVE[state.mode];
+  const line = idle ? (auto ? 'استعد للنداء التالي…' : error || 'الميكروفون متوقف. اختر تجربة.') : state.info.ready ? LIVE[state.mode] : 'يفتح الميكروفون…';
   if ($('statusText').textContent !== line) $('statusText').textContent = line;
   $('stop').hidden = idle && !auto;
 
-  for (const id of ['wakeGo', 'wakeUndo', 'cmdGo', 'voiceGo', 'ambGo', 'del', 'place']) $(id).disabled = !idle || auto;
+  for (const id of ['wakeGo', 'wakeUndo', 'cmdGo', 'voiceGo', 'ambGo', 'del', 'place', 'name']) $(id).disabled = !idle || auto;
   $('wakeUndo').disabled ||= !r.wake.length;
-  $('wakeSay').textContent = state.mode === 'wake' ? 'قل: سندس' : auto ? 'استعد…' : '';
+  $('wakeSay').textContent = state.mode === 'wake' && state.info.ready ? `قل: ${state.info.name}` : auto ? 'استعد…' : '';
   const last = r.wake.at(-1);
   $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? `✅ سُمع الاسم${last.score >= -6 ? ' بمطابقة الصوت' : ''}` : '❌ فات'}${last.text ? `، وكُتب «${last.text}» في ${last.understandSeconds} ث` : '، ولم يُلتقط كلام'}` : '';
-  rows('wakeTable', Object.keys(GOAL).map((p) => { const t = tries(p), h = t.filter((w) => w.heard).length; return [PLACE[p], `${t.length} من ${GOAL[p]}`, h, t.length - h]; }));
+  rows('wakeTable', state.names.flatMap((n) => Object.keys(GOAL).map((p) => { const t = tries(n, p), h = t.filter((w) => w.heard).length; return [n, PLACE[p], `${t.length} من ${GOAL[p]}`, h, t.length - h]; })));
 
   const heard = state.info.text !== undefined && idle;
   const i = state.info.index ?? nextCommand();
@@ -121,18 +123,18 @@ function render() {
   $('consent').parentElement.hidden = $('who').value === 'commander';
   $('voiceHeard').textContent = state.mode === 'voice' ? `اكتمل ${state.info.got || 0} من ${state.voiceSamples}` : '';
   rows('voiceTable', Object.entries(state.voices).map(([w, v]) => [WHO[w], v.count, v.min, v.mean, v.max]));
-  rows('ambTable', r.ambient.map((a) => [a.startedAt, a.note, `${Math.floor(a.seconds / 3600)}:${String(Math.floor(a.seconds / 60) % 60).padStart(2, '0')}`, a.segments, `${a.nameAnywhere} (${a.nameFirst} في أول الجملة)`, `${a.cpuPercent}%`]));
+  rows('ambTable', r.ambient.map((a) => [a.startedAt, a.note, `${Math.floor(a.seconds / 3600)}:${String(Math.floor(a.seconds / 60) % 60).padStart(2, '0')}`, a.segments, a.alarms ? state.names.map((n) => `${n}: ${a.alarms[n]}`).join('، ') : `سندس: ${a.nameAnywhere}`, `${a.cpuPercent}%`]));
 }
 $('stop').onclick = () => { auto = false; act({ action: 'stop' }); };
 $('wakeGo').onclick = () => { auto = true; seen = -1; step(); };
 function step() {
   if (!auto || state.mode !== 'idle') return;
-  const place = $('place').value;
-  if (state.error || tries(place).length >= GOAL[place]) { auto = false; return render(); }
+  const place = $('place').value, name = $('name').value;
+  if (state.error || tries(name, place).length >= GOAL[place]) { auto = false; return render(); }
   if (seen === state.results.wake.length) return;
   seen = state.results.wake.length;
   render();
-  setTimeout(() => auto && act({ action: 'wake', place }), 1500);
+  setTimeout(() => auto && act({ action: 'wake', place, name }), 1500);
 }
 $('wakeUndo').onclick = () => act({ action: 'undo-wake' });
 $('cmdGo').onclick = () => act({ action: 'command', index: state.info.index ?? nextCommand() });

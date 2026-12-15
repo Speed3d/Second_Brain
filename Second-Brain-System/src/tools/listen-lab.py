@@ -42,6 +42,9 @@ WAKE_SECONDS = 5.0
 NAME_SCORE = -6.0
 VOICE_SAMPLES = 8
 
+SONDOS, SOSO = "سندس", "سوسو"
+NAMES = (SONDOS, SOSO)
+
 COMMANDS = [
     "افتحي المهام", "ما مهام اليوم؟", "أضيفي مهمة: الاتصال بالمحاسب غداً", "ابدئي المؤقت", "أوقفي المؤقت",
     "كم عملت اليوم؟", "افتحي المشاريع", "افتحي مشروع المتجر", "ما آخر شيء أنجزناه؟", "اقرئي الصندوق",
@@ -61,24 +64,26 @@ def normalize(text):
     return re.sub(r"[^\w\s]", " ", text).split()
 
 
-def is_name(word):
-    """Hint بالعربي: هل الكلمة «سندس» أو كتابة قريبة منها (صندس، ساندوس، سندوس، سندز)؟"""
+def is_name(word, name=SONDOS):
+    """Hint بالعربي: هل الكلمة هي الاسم أو كتابة قريبة منه (صندس، ساندوس، سندوس، سندز؛ أو صوصو، سوسوا)؟"""
     word = re.sub(r"[صزث]", "س", word)
+    if name == SOSO:
+        return word in ("سوسو", "سوسوا")  # بلا تساهل في الحروف: «سوس» و«أساس» كلمات أخرى
     word = re.sub(r"[ضظ]", "د", word)
     return re.sub(r"[اوي]", "", word) == "سندس"
 
 
-def name_position(text):
+def name_position(text, name=SONDOS):
     """Hint بالعربي: موضع الاسم بين الكلمات (0 = الأولى)، أو -1 إن لم يُذكر."""
     for i, word in enumerate(normalize(text)):
-        if is_name(word):
+        if is_name(word, name):
             return i
     return -1
 
 
-def is_wake(text, score):
+def is_wake(text, score, name=SONDOS):
     """Hint بالعربي: النداء سُمع إن كُتب الاسم، أو إن طابق الصوتُ الاسمَ ولو كُتب كلمة أخرى (مثل «صندوق»)."""
-    return name_position(text) >= 0 or score >= NAME_SCORE
+    return name_position(text, name) >= 0 or score >= NAME_SCORE
 
 
 def floor_score(score):
@@ -108,8 +113,11 @@ class Nano:
 
     PROMPT = ["\u2581", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>", "<|ar|>"]
     END = 3
-    # «سندس» كما تُنطق، برموز النموذج. النموذج يميل إلى الكلمات الشائعة، فنسأله عن الاسم نفسه بدل أن يختار
-    NAMES = (("\u2581س", "ن", "د", "س"), ("\u2581ص", "ن", "د", "و", "س"), ("\u2581يا", "\u2581س", "ن", "د", "س"))
+    # الأسماء كما تُنطق، برموز النموذج. النموذج يميل إلى الكلمات الشائعة، فنسأله عن الاسم نفسه بدل أن يختار
+    SOUNDS = {
+        SONDOS: (("\u2581س", "ن", "د", "س"), ("\u2581ص", "ن", "د", "و", "س"), ("\u2581يا", "\u2581س", "ن", "د", "س")),
+        SOSO: (("\u2581س", "و", "س", "و"), ("\u2581ص", "و", "ص", "و"), ("\u2581يا", "\u2581س", "و", "س", "و")),
+    }
 
     def __init__(self, folder, threads):
         import kaldi_native_fbank
@@ -132,7 +140,7 @@ class Nano:
                 ids[token] = int(number)
         self.tokens = {number: token for token, number in ids.items()}
         self.prompt = [ids[token] for token in self.PROMPT]
-        self.names = [[ids[token] for token in name] for name in self.NAMES]
+        self.names = {name: [[ids[token] for token in sound] for sound in sounds] for name, sounds in self.SOUNDS.items()}
         self.cache_shape = [d if isinstance(d, int) else 1 for d in self.decoder.get_inputs()[1].shape]
 
     def features(self, samples):
@@ -168,7 +176,7 @@ class Nano:
         return self.listen(samples, False)[0]
 
     def listen(self, samples, with_name=True):
-        """Hint بالعربي: النص، ودرجة مطابقة أول الكلام لاسم «سندس» (0 = تطابق تام، والأقل أبعد)."""
+        """Hint بالعربي: النص، ودرجة مطابقة أول الكلام لكل اسم (0 = تطابق تام، والأقل أبعد)."""
         np = self.np
         mel = self.features(samples)
         cross_k, cross_v = self.encoder.run(None, {self.encoder.get_inputs()[0].name: mel})
@@ -190,19 +198,23 @@ class Nano:
                 break
             out.append(best)
             logits, keys, values = decode([best], len(self.prompt) + len(out) - 1, keys, values)
-        score = float("-inf")
-        for name in self.names if with_name else ():
-            logits, keys, values = first
-            total = 0.0
-            for i, token in enumerate(name):
-                peak = float(logits.max())
-                total += float(logits[token]) - peak - float(np.log(np.exp(logits.astype("float64") - peak).sum()))
-                if total < NAME_SCORE:
-                    break  # ابتعد عن الاسم: لا داعي لإكماله
-                if i + 1 < len(name):
-                    logits, keys, values = decode([token], len(self.prompt) + i, keys, values)
-            score = max(score, total)
-        return self.text(out), floor_score(score)
+        scores = {}
+        for name, sounds in self.names.items() if with_name else ():
+            scores[name] = floor_score(max(self.sound_score(sound, first, decode) for sound in sounds))
+        return self.text(out), scores
+
+    def sound_score(self, sound, first, decode):
+        """Hint بالعربي: لوغاريتم احتمال أن يبدأ الكلام بهذه الرموز."""
+        logits, keys, values = first
+        total = 0.0
+        for i, token in enumerate(sound):
+            peak = float(logits.max())
+            total += float(logits[token]) - peak - float(self.np.log(self.np.exp(logits.astype("float64") - peak).sum()))
+            if total < NAME_SCORE:
+                break  # ابتعد عن الاسم: لا داعي لإكماله
+            if i + 1 < len(sound):
+                logits, keys, values = decode([token], len(self.prompt) + i, keys, values)
+        return total
 
 
 class Engine:
@@ -321,7 +333,7 @@ class Lab:
             if mode == "ambient":
                 self.keep_awake(True)
                 record = {"startedAt": time.strftime("%Y-%m-%d %H:%M"), "note": info["note"], "seconds": 0, "speechSeconds": 0,
-                          "segments": 0, "nameFirst": 0, "nameAnywhere": 0, "alarmTimes": [], "cpuPercent": 0}
+                          "segments": 0, "alarms": dict.fromkeys(NAMES, 0), "alarmTimes": [], "cpuPercent": 0}
                 with self.lock:
                     self.results["ambient"].append(record)
             vad = self.engine.new_vad(COMMAND_SILENCE if mode == "command" else SILENCE)
@@ -329,7 +341,8 @@ class Lab:
             count = 0
             with sounddevice.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=WINDOW,
                                          callback=lambda data, *_: audio.put(data[:, 0].copy())):
-                saved = started
+                saved = started = time.time()
+                info["ready"] = True  # الآن فقط تقول الصفحة «قل»: قبلها الميكروفون لم يُفتح
                 while self.active(run):
                     try:
                         block = audio.get(timeout=3)
@@ -349,7 +362,7 @@ class Lab:
                         if now - started >= info["hours"] * 3600:
                             break
                     if mode == "wake" and now - started > WAKE_SECONDS and not vad.is_speech_detected():
-                        self.finish_wake(info, "", None, 0, float("-inf"))
+                        self.finish_wake(info, "", None, 0, {})
                         break
                     done = False
                     while not vad.empty() and self.active(run):
@@ -380,35 +393,36 @@ class Lab:
                 bucket.append(vector)
                 info["got"] = info.get("got", 0) + 1
                 return info["got"] >= VOICE_SAMPLES
-        text, score = self.engine.hear(samples)
+        text, scores = self.engine.hear(samples)
         seconds = round(time.time() - began, 2)
-        heard = is_wake(text, score)
         if mode == "ambient":
             record["segments"] += 1
             record["speechSeconds"] = round(record["speechSeconds"] + len(samples) / RATE)
-            if heard:
-                record["nameAnywhere"] += 1
-                record["alarmTimes"].append(time.strftime("%H:%M:%S"))
-                if score >= NAME_SCORE or 0 <= name_position(text) <= 1:
-                    record["nameFirst"] += 1
+            for name in NAMES:
+                if is_wake(text, scores[name], name):
+                    record["alarms"][name] += 1
+                    record["alarmTimes"].append(f"{time.strftime('%H:%M:%S')} {name}")
             return False
         if mode == "wake":
+            heard = is_wake(text, scores[info["name"]], info["name"])
             if not heard and info["place"] == "tv" and time.time() - info["at"] < WAKE_SECONDS:
                 return False  # قد تكون الجملة من التلفاز: ننتظر بقية المهلة
-            self.finish_wake(info, text, samples, seconds, score)
+            self.finish_wake(info, text, samples, seconds, scores)
             return True
         info["text"] = text
         info["understandSeconds"] = seconds
         info["samples"] = samples
         return True
 
-    def finish_wake(self, info, text, samples, seconds, score):
+    def finish_wake(self, info, text, samples, seconds, scores):
+        name = info["name"]
+        score = scores.get(name, -99.0)
         with self.lock:
             file = ""
             if samples is not None:
                 file = f"wake-{int(time.time() * 1000)}.wav"
                 self.save_wav(file, samples)
-            self.results["wake"].append({"place": info["place"], "heard": is_wake(text, score), "score": max(score, -99), "text": text,
+            self.results["wake"].append({"name": name, "place": info["place"], "heard": is_wake(text, score, name), "score": score, "text": text,
                                          "understandSeconds": seconds, "file": file})
 
     def judge(self, index, ok):
@@ -465,7 +479,7 @@ class Lab:
             return {
                 "mode": self.mode, "error": self.error, "loadSeconds": self.engine.load_seconds, "silence": SILENCE,
                 "info": {k: v for k, v in self.info.items() if k != "samples"},
-                "results": self.results, "voices": self.voice_scores(), "commands": COMMANDS, "voiceSamples": VOICE_SAMPLES,
+                "results": self.results, "names": NAMES, "voices": self.voice_scores(), "commands": COMMANDS, "voiceSamples": VOICE_SAMPLES,
             }
 
     def action(self, body):
@@ -475,7 +489,9 @@ class Lab:
             place = body.get("place")
             if place not in ("near", "far", "tv"):
                 raise ValueError("مكان غير معروف")
-            self.start("wake", {"place": place, "at": time.time()})
+            if body.get("name") not in NAMES:
+                raise ValueError("اسم غير معروف")
+            self.start("wake", {"name": body["name"], "place": place, "at": time.time()})
         elif name == "command":
             index = body.get("index")
             if not isinstance(index, int) or not 0 <= index < len(COMMANDS):
@@ -560,6 +576,10 @@ def self_check():
     for text in ("", "السند والهند", "سند", "هندسة المشروع", "مهندس", "اشتريت الخبز", "سندويش"):
         assert name_position(text) == -1, text
     assert name_position("يا سندس") == 1
+    for text in ("سوسو", "يا صوصو", "سوسو، افتحي المهام"):
+        assert name_position(text, SOSO) >= 0 and name_position(text) == -1, text
+    for text in ("سوس", "أساس المشروع", "السوسن", "سندس", "شو صار", "سووا العشاء"):
+        assert name_position(text, SOSO) == -1, text
     assert is_wake("صندوق", -2.0), "الاسم سُمع ولو كُتب كلمة أخرى"
     assert is_wake("سندس", float("-inf"))
     assert not is_wake("كلام", floor_score(NAME_SCORE - 0.03)) and floor_score(float("-inf")) == float("-inf")
@@ -599,7 +619,7 @@ def check_server():
         assert ask("/state", given="wrong")[0] == 403
         assert ask("/action", {"action": "ambient"}, given=None)[0] == 403
         assert ask("/state")[0] == 200
-        for bad in ({}, {"action": "wake", "place": "x"}, {"action": "command", "index": 40}, {"action": "command", "index": "0"},
+        for bad in ({}, {"action": "wake", "place": "x"}, {"action": "wake", "place": "near", "name": "x"}, {"action": "wake", "place": "near"}, {"action": "command", "index": 40}, {"action": "command", "index": "0"},
                     {"action": "voice", "who": "wife"}, {"action": "voice", "who": "../x"}, {"action": "judge", "index": 0}, []):
             assert ask("/action", bad)[0] == 400, bad
         assert lab.mode == "idle", "لا يبدأ الاستماع بطلب مرفوض"
