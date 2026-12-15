@@ -13,6 +13,7 @@ import collections
 import ctypes
 import hmac
 import json
+import math
 import os
 import queue
 import re
@@ -37,6 +38,8 @@ SILENCE = 0.5  # ثوانٍ من الصمت تعني أن الجملة انته�
 COMMAND_SILENCE = 0.9  # وفي الأوامر أطول، حتى لا تقطع السكتة القصيرة الأمر إلى جزأين
 LEAD = 10  # عدد المقاطع (نحو 0.3 ثانية) التي تُضاف قبل الكلام: الكاشف يتأخر فيقصّ أول حرف
 WAKE_SECONDS = 5.0
+# أقل درجة لمطابقة الصوت بالاسم (لوغاريتم الاحتمال). من قياس 2026-12-15: النداءات فوق -5 غالباً، وأقرب أمر عادي عند -16.8
+NAME_SCORE = -6.0
 VOICE_SAMPLES = 8
 
 COMMANDS = [
@@ -73,6 +76,16 @@ def name_position(text):
     return -1
 
 
+def is_wake(text, score):
+    """Hint بالعربي: النداء سُمع إن كُتب الاسم، أو إن طابق الصوتُ الاسمَ ولو كُتب كلمة أخرى (مثل «صندوق»)."""
+    return name_position(text) >= 0 or score >= NAME_SCORE
+
+
+def floor_score(score):
+    """Hint بالعربي: رقم عشري واحد نحو الأسفل: التقريب العادي يجعل -6.03 تساوي العتبة فتُقبل خطأً."""
+    return math.floor(score * 10) / 10 if math.isfinite(score) else score
+
+
 def allowed_request(host, port, token, given):
     """Hint بالعربي: يُقبل الطلب من عنوان هذا الجهاز وبرمز هذه الجلسة فقط."""
     return host in (f"127.0.0.1:{port}", f"localhost:{port}") and hmac.compare_digest(str(given or "").encode(), token.encode())
@@ -95,6 +108,8 @@ class Nano:
 
     PROMPT = ["\u2581", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>", "<|ar|>"]
     END = 3
+    # «سندس» كما تُنطق، برموز النموذج. النموذج يميل إلى الكلمات الشائعة، فنسأله عن الاسم نفسه بدل أن يختار
+    NAMES = (("\u2581س", "ن", "د", "س"), ("\u2581ص", "ن", "د", "و", "س"), ("\u2581يا", "\u2581س", "ن", "د", "س"))
 
     def __init__(self, folder, threads):
         import kaldi_native_fbank
@@ -117,6 +132,7 @@ class Nano:
                 ids[token] = int(number)
         self.tokens = {number: token for token, number in ids.items()}
         self.prompt = [ids[token] for token in self.PROMPT]
+        self.names = [[ids[token] for token in name] for name in self.NAMES]
         self.cache_shape = [d if isinstance(d, int) else 1 for d in self.decoder.get_inputs()[1].shape]
 
     def features(self, samples):
@@ -149,23 +165,44 @@ class Nano:
         return raw.decode("utf-8", errors="replace").replace("\u2581", " ").strip()
 
     def transcribe(self, samples):
+        return self.listen(samples, False)[0]
+
+    def listen(self, samples, with_name=True):
+        """Hint بالعربي: النص، ودرجة مطابقة أول الكلام لاسم «سندس» (0 = تطابق تام، والأقل أبعد)."""
         np = self.np
         mel = self.features(samples)
         cross_k, cross_v = self.encoder.run(None, {self.encoder.get_inputs()[0].name: mel})
-        keys = values = np.zeros(self.cache_shape, dtype="float32")
-        step, offset, out = self.prompt, 0, []
-        budget = min(max(32, int(mel.shape[2] / 100 * 12)), self.cache_shape[3] - len(self.prompt))
-        while len(out) < budget:
+        empty = np.zeros(self.cache_shape, dtype="float32")
+
+        def decode(step, offset, keys, values):
             logits, keys, values = self.decoder.run(None, {
                 "tokens": np.array([step], dtype="int64"), "in_n_layer_self_k_cache": keys, "in_n_layer_self_v_cache": values,
                 "n_layer_cross_k": cross_k, "n_layer_cross_v": cross_v, "offset": np.array(offset, dtype="int64")})
-            offset += len(step)
-            best = int(logits[0, -1].argmax())
+            return logits[0, -1], keys, values
+
+        first = decode(self.prompt, 0, empty, empty)
+        out = []
+        budget = min(max(32, int(mel.shape[2] / 100 * 12)), self.cache_shape[3] - len(self.prompt))
+        logits, keys, values = first
+        while len(out) < budget:
+            best = int(logits.argmax())
             if best == self.END:
                 break
             out.append(best)
-            step = [best]
-        return self.text(out)
+            logits, keys, values = decode([best], len(self.prompt) + len(out) - 1, keys, values)
+        score = float("-inf")
+        for name in self.names if with_name else ():
+            logits, keys, values = first
+            total = 0.0
+            for i, token in enumerate(name):
+                peak = float(logits.max())
+                total += float(logits[token]) - peak - float(np.log(np.exp(logits.astype("float64") - peak).sum()))
+                if total < NAME_SCORE:
+                    break  # ابتعد عن الاسم: لا داعي لإكماله
+                if i + 1 < len(name):
+                    logits, keys, values = decode([token], len(self.prompt) + i, keys, values)
+            score = max(score, total)
+        return self.text(out), floor_score(score)
 
 
 class Engine:
@@ -178,7 +215,8 @@ class Engine:
         self.np = numpy
         self.sherpa = sherpa_onnx
         started = time.time()
-        self.transcribe = Nano(MODELS / NANO, threads).transcribe
+        nano = Nano(MODELS / NANO, threads)
+        self.transcribe, self.hear = nano.transcribe, nano.listen
         self.speaker = sherpa_onnx.SpeakerEmbeddingExtractor(
             sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(MODELS / SPEAKER), num_threads=1)
         )
@@ -311,7 +349,7 @@ class Lab:
                         if now - started >= info["hours"] * 3600:
                             break
                     if mode == "wake" and now - started > WAKE_SECONDS and not vad.is_speech_detected():
-                        self.finish_wake(info, "", None, 0)
+                        self.finish_wake(info, "", None, 0, float("-inf"))
                         break
                     done = False
                     while not vad.empty() and self.active(run):
@@ -342,35 +380,35 @@ class Lab:
                 bucket.append(vector)
                 info["got"] = info.get("got", 0) + 1
                 return info["got"] >= VOICE_SAMPLES
-        text = self.engine.transcribe(samples)
+        text, score = self.engine.hear(samples)
         seconds = round(time.time() - began, 2)
-        position = name_position(text)
+        heard = is_wake(text, score)
         if mode == "ambient":
             record["segments"] += 1
             record["speechSeconds"] = round(record["speechSeconds"] + len(samples) / RATE)
-            if position >= 0:
+            if heard:
                 record["nameAnywhere"] += 1
                 record["alarmTimes"].append(time.strftime("%H:%M:%S"))
-                if position <= 1:
+                if score >= NAME_SCORE or 0 <= name_position(text) <= 1:
                     record["nameFirst"] += 1
             return False
         if mode == "wake":
-            if position < 0 and info["place"] == "tv" and time.time() - info["at"] < WAKE_SECONDS:
+            if not heard and info["place"] == "tv" and time.time() - info["at"] < WAKE_SECONDS:
                 return False  # قد تكون الجملة من التلفاز: ننتظر بقية المهلة
-            self.finish_wake(info, text, samples, seconds)
+            self.finish_wake(info, text, samples, seconds, score)
             return True
         info["text"] = text
         info["understandSeconds"] = seconds
         info["samples"] = samples
         return True
 
-    def finish_wake(self, info, text, samples, seconds):
+    def finish_wake(self, info, text, samples, seconds, score):
         with self.lock:
             file = ""
             if samples is not None:
                 file = f"wake-{int(time.time() * 1000)}.wav"
                 self.save_wav(file, samples)
-            self.results["wake"].append({"place": info["place"], "heard": name_position(text) >= 0, "text": text,
+            self.results["wake"].append({"place": info["place"], "heard": is_wake(text, score), "score": max(score, -99), "text": text,
                                          "understandSeconds": seconds, "file": file})
 
     def judge(self, index, ok):
@@ -522,6 +560,10 @@ def self_check():
     for text in ("", "السند والهند", "سند", "هندسة المشروع", "مهندس", "اشتريت الخبز", "سندويش"):
         assert name_position(text) == -1, text
     assert name_position("يا سندس") == 1
+    assert is_wake("صندوق", -2.0), "الاسم سُمع ولو كُتب كلمة أخرى"
+    assert is_wake("سندس", float("-inf"))
+    assert not is_wake("كلام", floor_score(NAME_SCORE - 0.03)) and floor_score(float("-inf")) == float("-inf")
+    assert not is_wake("افتحي الصندوق", -20.0) and not is_wake("صندوق", float("-inf"))
     assert allowed_request("127.0.0.1:5", 5, "t", "t")
     assert not allowed_request("evil.example:5", 5, "t", "t")
     assert not allowed_request("127.0.0.1:5", 5, "t", "x")

@@ -106,7 +106,7 @@ function render() {
   $('wakeUndo').disabled ||= !r.wake.length;
   $('wakeSay').textContent = state.mode === 'wake' ? 'قل: سندس' : auto ? 'استعد…' : '';
   const last = r.wake.at(-1);
-  $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? '✅ سُمع الاسم' : '❌ فات'}${last.text ? `، وكُتب «${last.text}» في ${last.understandSeconds} ث` : '، ولم يُلتقط كلام'}` : '';
+  $('wakeHeard').textContent = last ? `آخر محاولة: ${last.heard ? `✅ سُمع الاسم${last.score >= -6 ? ' بمطابقة الصوت' : ''}` : '❌ فات'}${last.text ? `، وكُتب «${last.text}» في ${last.understandSeconds} ث` : '، ولم يُلتقط كلام'}` : '';
   rows('wakeTable', Object.keys(GOAL).map((p) => { const t = tries(p), h = t.filter((w) => w.heard).length; return [PLACE[p], `${t.length} من ${GOAL[p]}`, h, t.length - h]; }));
 
   const heard = state.info.text !== undefined && idle;
