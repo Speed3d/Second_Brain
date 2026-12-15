@@ -8,22 +8,27 @@
  *               - جهاز التنفيذ: يدمج قناة الجسر، ثم يجهّز الفرع في نسخته من المشروع (يُنشئه من الرئيسي ويرفعه إن لم يكن،
  *                 أو يجلبه)، ثم يشغّل مدير العمل هناك. ويعمل والخزنة مقفلة (مفتاح المعرفة المحلي).
  *                 ولا يسأل أحداً هناك: مشروع غير موجود، أو تغييرات غير مودَعة، تُوقف المهمة بسببها في الغرفة.
+ *               - 5.8.2: الأمر الذي لا يصل في وقته لا يضيع بصمت: المرسِل يسجّل وقت الإرسال (sentRunAt) فتقول البطاقة «لم يبدأ» بعد
+ *                 8 دقائق (lateRunNoteAr)، وجهاز التنفيذ يوقف المهمة بالسبب حين يجده منتهياً (reportExpiredTaskRun).
  *               - buildRunContext: سياق مدير العمل على هذا الجهاز، ومنه المحرّك المحلي بمصادر نماذج هذا الجهاز
  *                 (local:this-ollama:<النموذج> = Ollama جهاز التنفيذ نفسه، كالمكتبي).
  * ============================================================================
  */
 
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { loadSystemConfig } from '../../core/config-manager.ts';
-import { readBridge, resolveBridgeDir, writeBridgeRecord } from '../agent-bridge/bridge-store.ts';
+import { deriveBridgeKey, readBridge, resolveBridgeDir, writeBridgeRecord } from '../agent-bridge/bridge-store.ts';
 import type { TaskRecord } from '../agent-bridge/bridge-types.ts';
 import { listModelSources } from '../assistant/model-sources.ts';
 import { postToRoom } from '../project-room/room-service.ts';
 import type { WatchedProjectConfig } from '../../shared/types.ts';
 import { createTaskBranch, fetchTaskBranch, gitState, headOf, pushTaskBranch, switchToTaskBranch, taskBranchName } from './git-ops.ts';
-import { buildHandoff, startTask, stopTask, type RunContext } from './task-runner.ts';
+import { buildHandoff, isTaskRunning, recoverStaleTasks, startTask, stopTask, type RunContext } from './task-runner.ts';
 import { runBridgeLive, sendCommandTo } from '../devices/device-service.ts';
-import { buildSyncContext } from '../sync/sync-context.ts';
+import { COMMAND_TTL_MS, type DeviceCommand } from '../devices/device-commands.ts';
+import { resolveKnowledgeKeyFor } from '../devices/device-status.ts';
+import { buildSyncContext, type SyncContext } from '../sync/sync-context.ts';
 
 /** مصدر نماذج من الخزنة (المفاتيح) */
 type SecretLike = { id: string; secretValue?: string };
@@ -87,7 +92,7 @@ export async function runRemoteTask(opts: {
   runner?: RunContext['runner'];
 }): Promise<{ ok: boolean; messageAr: string }> {
   const dir = opts.dir ?? resolveBridgeDir();
-  const task = readBridge(opts.bk, dir).tasks.get(opts.taskId);
+  let task = readBridge(opts.bk, dir).tasks.get(opts.taskId);
   if (!task) return { ok: false, messageAr: 'لم يصل سجل المهمة إلى هذا الجهاز بعد: أعد المحاولة بعد دقيقة.' };
   if (task.runDevice.id !== opts.device.id) return { ok: false, messageAr: `المهمة تُنفَّذ على «${task.runDevice.name}» لا هنا.` };
   if (task.status === 'done' || task.status === 'cancelled') return { ok: false, messageAr: 'المهمة منتهية.' };
@@ -100,7 +105,12 @@ export async function runRemoteTask(opts: {
     const t = await stopTask(ctx, task.id);
     return { ok: true, messageAr: t ? `⏹️ أُوقفت «${task.title}».` : 'المهمة لا تعمل.' };
   }
-  if (task.status === 'running') return { ok: true, messageAr: 'المهمة تعمل هنا الآن.' };
+  if (task.status === 'running') {
+    if (isTaskRunning(task.id)) return { ok: true, messageAr: 'المهمة تعمل هنا الآن.' };
+    // 5.8.2: «تعمل» في السجل بلا محرّك (أُعيد تشغيل البرنامج هنا): تُصحَّح ثم تُكمل
+    recoverStaleTasks({ bk: opts.bk, dir, device: opts.device }, task.projectId);
+    task = readBridge(opts.bk, dir).tasks.get(opts.taskId) ?? task;
+  }
   const st = gitState(project.path);
   if (!st.isRepo) return haltRemote(opts.bk, task, opts.device.name, `⏸️ ${st.problemAr ?? 'المشروع ليس مستودع Git'} (على «${opts.device.name}»).`, dir);
   try {
@@ -127,14 +137,65 @@ export async function runRemoteTask(opts: {
   }
 }
 
+/** 5.8.2: صلاحية الأمر (5 دقائق)، ومعها وقت رجوع الخبر عبر Drive */
+export const REMOTE_LATE_MS = COMMAND_TTL_MS + 3 * 60 * 1000;
+
+/** هل ما زالت المهمة كما تركها المرسِل (لم يكتب فيها أحد بعد إرسال الأمر)؟ */
+function untouchedSinceSend(task: TaskRecord): boolean {
+  return Boolean(task.sentRunAt) && task.sentRunAt === task.updatedAt && (task.status === 'ready' || task.status === 'stopped');
+}
+
+/**
+ * Hint بالعربي: على أي جهاز: أمر تشغيل أُرسل ولم يلمس جهاز التنفيذ المهمة بعده في وقته. المخرجات: الملاحظة للبطاقة، أو نص فارغ.
+ */
+export function lateRunNoteAr(task: TaskRecord, now: number = Date.now()): string {
+  if (!untouchedSinceSend(task) || now - Date.parse(task.sentRunAt!) < REMOTE_LATE_MS) return '';
+  return `⚠️ لم تبدأ على «${task.runDevice.name}»: لم يصل الأمر في وقته (صلاحيته 5 دقائق). تأكد أن البرنامج يعمل هناك وأن Drive يزامن، ثم «📡 شغّل» مرة أخرى.`;
+}
+
+/** المرسِل: يسجّل وقت إرسال الأمر في المهمة (قبل نشرها، فيصل السجل قبل الأمر) */
+export function markRunSent(bk: Buffer, task: TaskRecord, dir?: string, now: Date = new Date()): TaskRecord {
+  const at = now.toISOString();
+  return writeBridgeRecord(bk, 'task', { ...task, statusNoteAr: `📨 أُرسل الأمر إلى «${task.runDevice.name}»: يبدأ حين يصله (دقيقة أو أكثر).`, sentRunAt: at, updatedAt: at }, dir ?? resolveBridgeDir());
+}
+
+/**
+ * Hint بالعربي: على جهاز التنفيذ: أمر مهمة صحيح التوقيع وصل بعد صلاحيته. لا يُنفَّذ، ويُكتب السبب في المهمة والغرفة.
+ *               أمر أقدم من آخر إرسال، أو مهمة بدأت أو تغيّرت بعده، لا يُمسّ. المخرجات: هل أُبلغ به.
+ */
+export function reportExpiredTaskRun(bk: Buffer, cmd: Pick<DeviceCommand, 'type' | 'taskId' | 'action' | 'issuedAt'>, device: { id: string; name: string }, dir?: string): boolean {
+  if (cmd.type !== 'task-run') return false;
+  const task = readBridge(bk, dir ?? resolveBridgeDir()).tasks.get(cmd.taskId ?? '');
+  if (!task || task.runDevice.id !== device.id) return false;
+  if (cmd.action === 'stop') {
+    // أمر إيقاف قديم لخطوة بدأت بعده لا يعنيها
+    const step = task.steps.find((s) => s.status === 'running');
+    if (task.status !== 'running' || (step && Date.parse(step.startedAt) > Date.parse(cmd.issuedAt))) return false;
+    say(bk, task, device.name, `⚠️ «${task.title}»: وصل أمر الإيقاف متأخراً (صلاحيته 5 دقائق) فلم يُنفَّذ، والمهمة ما زالت تعمل على «${device.name}». اضغط «⏹️ أوقف» مرة أخرى.`, dir);
+    return true;
+  }
+  if (!untouchedSinceSend(task) || Date.parse(cmd.issuedAt) < Date.parse(task.sentRunAt!)) return false;
+  haltRemote(bk, task, device.name, `⏸️ وصل أمر التشغيل إلى «${device.name}» متأخراً (صلاحيته 5 دقائق) فلم يُنفَّذ. الجهاز يعمل الآن: «📡 شغّل» مرة أخرى.`, dir);
+  return true;
+}
+
 /**
  * Hint بالعربي: على الجهاز المرسِل: نشر سجل المهمة عبر قناة الجسر، ثم إرسال «task-run» موقّعاً إلى جهاز التنفيذ.
  *               يرمي بسبب مفهوم (المزامنة غير جاهزة، أو هذا الجهاز غير معتمد، أو الهدف غير معتمد).
  */
-export function requestRemoteRun(vault: { dataKey: Buffer; unlockedBy?: string }, task: TaskRecord, action: 'run' | 'stop'): { commandId: string } {
-  const ctx = buildSyncContext();
+export function requestRemoteRun(vault: { dataKey: Buffer; unlockedBy?: string }, task: TaskRecord, action: 'run' | 'stop', ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syncRoot'> | null = buildSyncContext()): { commandId: string } {
   if (!ctx) throw new Error('المزامنة غير جاهزة على هذا الجهاز: الأوامر بين الأجهزة تمر عبر مجلد المزامنة.');
+  // 5.8.2: وقت الإرسال في سجل المهمة، وإن تعذّر الإرسال يعود السجل كما كان
+  const kk = action === 'run' ? resolveKnowledgeKeyFor(vault, path.join(ctx.dataDir, 'knowledge')) : null;
+  const bk = kk ? deriveBridgeKey(kk) : null;
+  const dir = path.join(ctx.dataDir, 'agent-bridge');
+  const marked = bk ? markRunSent(bk, task, dir) : null;
   runBridgeLive(ctx, vault);
-  const cmd = sendCommandTo(ctx, vault, task.runDevice.id, 'task-run', { taskId: task.id, action });
-  return { commandId: cmd.id };
+  try {
+    const cmd = sendCommandTo(ctx, vault, task.runDevice.id, 'task-run', { taskId: task.id, action });
+    return { commandId: cmd.id };
+  } catch (err) {
+    if (bk && marked) writeBridgeRecord(bk, 'task', { ...task, updatedAt: new Date(Math.max(Date.now(), Date.parse(marked.updatedAt) + 1)).toISOString() }, dir);
+    throw err;
+  }
 }

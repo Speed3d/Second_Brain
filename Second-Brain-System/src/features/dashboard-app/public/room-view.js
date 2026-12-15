@@ -361,7 +361,7 @@
           return;
         }
         const t = r.task;
-        const key = t.updatedAt + t.status;
+        const key = t.updatedAt + t.status + t.statusNoteAr; // 5.8.2: تنبيه «لم تبدأ» يظهر بمرور الوقت وحده
         if (key === lastKey) return;
         lastKey = key;
         const noteBox = el('textarea', { attrs: { rows: '2', maxlength: '4000', placeholder: 'ملاحظتك (اختيارية مع الاعتماد، ومهمة مع الإعادة)' } });

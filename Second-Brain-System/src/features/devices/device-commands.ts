@@ -157,7 +157,9 @@ export async function processDeviceCommands(
   trust: TrustRecord[],
   stateDir: string,
   handlers: Record<CommandType, (cmd: DeviceCommand) => Promise<{ ok: boolean; messageAr: string }>>,
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** 5.8.2: أمر صحيح التوقيع من جهاز معتمد وصل بعد صلاحيته: لا يُنفَّذ، ويُبلَّغ به */
+  onExpired?: (cmd: DeviceCommand) => void
 ): Promise<CommandLogEntry[]> {
   const dir = commandsDir(syncRoot, myId);
   if (!fs.existsSync(dir) || !ck) return [];
@@ -174,6 +176,13 @@ export async function processDeviceCommands(
       if (checked.reason !== 'unreadable' || age > 24 * 3600 * 1000) removePathSync(file, { force: true });
       if (checked.reason !== 'unreadable') {
         done.push({ id: checked.cmd?.id ?? name, type: checked.cmd?.type ?? '?', from: checked.cmd?.from ?? '?', fromName, at: new Date(now).toISOString(), ok: false, messageAr: `🛡️ رُفض: ${REASON_AR[checked.reason]}` });
+      }
+      if (checked.reason === 'expired' && checked.cmd && onExpired) {
+        try {
+          onExpired(checked.cmd);
+        } catch {
+          // البلاغ إعلامي: لا يوقف بقية الأوامر
+        }
       }
       continue;
     }

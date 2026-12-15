@@ -100,10 +100,11 @@ export async function processCommandsFor(
   ctx: Pick<SyncContext, 'dataDir' | 'device' | 'syncRoot'>,
   vault: VaultLike,
   handlers: Record<CommandType, (cmd: DeviceCommand) => Promise<{ ok: boolean; messageAr: string }>>,
-  now: number = Date.now()
+  now: number = Date.now(),
+  onExpired?: (cmd: DeviceCommand) => void
 ): Promise<CommandLogEntry[]> {
   const kk = resolveKnowledgeKeyFor(vault, knowledgeDirOf(ctx));
-  return processDeviceCommands(ctx.syncRoot, ctx.device.deviceId, kk ? deriveCommandKey(kk) : null, readTrust(ctx), stateDirOf(ctx), handlers, now);
+  return processDeviceCommands(ctx.syncRoot, ctx.device.deviceId, kk ? deriveCommandKey(kk) : null, readTrust(ctx), stateDirOf(ctx), handlers, now, onExpired);
 }
 
 export function commandLogOf(ctx: Pick<SyncContext, 'dataDir'>): CommandLogEntry[] {

@@ -509,6 +509,8 @@ export interface TaskRecord {
   handoff: TaskHandoff | null;
   /** 5.7.0: الدمج في الفرع الرئيسي (بضغطة القائد بعد الاعتماد النهائي) */
   merged: { at: string; commit: string; pushed: boolean; device: string; noteAr: string } | null;
+  /** 5.8.2: وقت آخر أمر تشغيل أُرسل إلى جهاز التنفيذ. إن بقي مساوياً لـ updatedAt فلم يلمس المهمة أحد بعده (لم يصل الأمر بعد) */
+  sentRunAt?: string;
   createdOn: string;
   createdAt: string;
   updatedAt: string;
@@ -594,6 +596,7 @@ export function validateTask(v: unknown): TaskRecord {
         noteAr: text(m.noteAr ?? '', 'ملاحظة الدمج', LIMITS.note),
       };
     })(),
+    ...(typeof o.sentRunAt === 'string' && o.sentRunAt ? { sentRunAt: iso(o.sentRunAt, 'وقت إرسال الأمر') } : {}),
     createdOn: text(o.createdOn, 'الجهاز المنشئ', LIMITS.device),
     createdAt: iso(o.createdAt, 'الإنشاء'),
     updatedAt: iso(o.updatedAt, 'التحديث'),

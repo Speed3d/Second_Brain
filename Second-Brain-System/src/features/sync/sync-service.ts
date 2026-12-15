@@ -26,7 +26,8 @@ import { buildSyncContext, describeSyncIoError, readDeviceInfo, readSyncSettings
 import { getLatestDeviceMetrics, measureNow } from '../devices/device-metrics.ts';
 import { commandLogOf, processCommandsFor, readTrust, runBridgeLive, thisDeviceSigner } from '../devices/device-service.ts';
 import { deriveBridgeKey } from '../agent-bridge/bridge-store.ts';
-import { runRemoteTask } from '../workflow/remote-run.ts';
+import { reportExpiredTaskRun, runRemoteTask } from '../workflow/remote-run.ts';
+import { recoverStaleTasks } from '../workflow/task-runner.ts';
 import type { CommandLogEntry } from '../devices/device-commands.ts';
 import { buildDeviceCenter, type DeviceCenterView } from '../devices/device-center.ts';
 import { readDeviceStatuses, resolveDeviceStatusKey, resolveKnowledgeKeyFor, writeDeviceStatus, type DeviceProjectStatus, type DeviceStatusPayload, type DeviceStatusRead } from '../devices/device-status.ts';
@@ -194,6 +195,9 @@ export function writeDeviceStatusFile(ctx: SyncContext, vault: { dataKey: Buffer
   return writeDeviceStatus(ctx.syncRoot, buildDevicePayload(ctx, vault), deviceStatusKeyFor(ctx, vault));
 }
 
+/** 5.8.2: فحص المهام المنقطعة مرة واحدة بعد بدء الخادم (حين يتاح مفتاح المعرفة) */
+let staleTasksChecked = false;
+
 /**
  * Hint بالعربي: دالة معالجة الأوامر الموقّعة الموجّهة لهذا الجهاز (كل 30 ثانية من الخادم). لا ترمي.
  *               «قِس الآن» يعمل دائماً، و«زامن الآن» يحتاج الخزنة مفتوحة هنا. وبعد أي أمر تُكتب الحالة فوراً (فيرى المرسِل النتيجة).
@@ -202,6 +206,13 @@ export async function processDeviceCommandsNow(vault: UnlockedVault | null): Pro
   try {
     const ctx = buildSyncContext();
     if (!ctx || describeRestartRequired()) return [];
+    const me = { id: ctx.device.deviceId, name: ctx.device.deviceName };
+    const kk = resolveKnowledgeKeyFor(vault, path.join(ctx.dataDir, 'knowledge'));
+    // 5.8.2: مهمة بقيت «تعمل» من قبل إعادة التشغيل: تصير متوقفة، ويصل الخبر الأجهزة الأخرى بلا فتح غرفتها هنا
+    if (kk && !staleTasksChecked) {
+      if (recoverStaleTasks({ bk: deriveBridgeKey(kk), device: me }, null)) runBridgeLive(ctx, vault);
+      staleTasksChecked = true;
+    }
     const done = await processCommandsFor(ctx, vault, {
       measure: async () => {
         await measureNow();
@@ -214,11 +225,15 @@ export async function processDeviceCommandsNow(vault: UnlockedVault | null): Pro
       },
       // 5.8.0: تشغيل مهمة (أو إيقافها) هنا. يعمل والخزنة مقفلة بالنسخة المحلية لمفتاح المعرفة
       'task-run': async (cmd) => {
-        const kk = resolveKnowledgeKeyFor(vault, path.join(ctx.dataDir, 'knowledge'));
         if (!kk) return { ok: false, messageAr: '🔒 مفتاح المعرفة غير متاح على هذا الجهاز: افتح الخزنة مرة بكلمة المرور.' };
         runBridgeLive(ctx, vault); // سجل المهمة وآخر القرارات أولاً
-        return runRemoteTask({ bk: deriveBridgeKey(kk), taskId: cmd.taskId ?? '', action: cmd.action === 'stop' ? 'stop' : 'run', device: { id: ctx.device.deviceId, name: ctx.device.deviceName }, secrets: vault?.secrets ?? [] });
+        return runRemoteTask({ bk: deriveBridgeKey(kk), taskId: cmd.taskId ?? '', action: cmd.action === 'stop' ? 'stop' : 'run', device: me, secrets: vault?.secrets ?? [] });
       },
+    }, Date.now(), (cmd) => {
+      // 5.8.2: أمر وصل متأخراً: السبب في المهمة والغرفة، ثم إلى المرسِل
+      if (!kk || cmd.type !== 'task-run') return;
+      runBridgeLive(ctx, vault);
+      if (reportExpiredTaskRun(deriveBridgeKey(kk), cmd, me)) runBridgeLive(ctx, vault);
     });
     if (done.length) {
       for (const d of done) logSystemInfo('Devices', `أمر «${d.type}» من «${d.fromName ?? d.from}»: ${d.messageAr}`);

@@ -1615,7 +1615,7 @@
   }
 
   // ===================== 5.4.0: «غرفة المشروع» (docs/21) =====================
-  const room = { projectId: null, name: '', lastAt: '', seen: new Set(), timer: null, view: null, agents: [] };
+  const room = { projectId: null, name: '', lastAt: '', seen: new Set(), timer: null, view: null, agents: [], remotePending: false, topAt: 0 };
 
   function roomView() {
     if (!room.view && window.SBRoomView) {
@@ -1688,6 +1688,7 @@
     showWhen($('#roomSide'), true);
     showWhen($('#roomTaskBtn'), true);
     if (roomView()) roomView().render(d);
+    noteRemotePending(d);
     $('#chatLog').replaceChildren();
     if (!d.posts.length) $('#chatLog').appendChild(el('p', { className: 'chat-empty muted', text: 'الغرفة فارغة. اكتب سؤالك للمساعد عن هذا المشروع، أو ابدأ بـ @ لتكتب للوكلاء.' }));
     d.posts.forEach(renderPost);
@@ -1727,7 +1728,14 @@
     const fresh = r.posts.filter((p) => !room.seen.has(p.id));
     r.posts.forEach(renderPost);
     // 5.6.0: رسالة من مدير العمل ← المهام على الجانب والشارة تتحدّث
-    if (fresh.some((p) => p.taskId)) refreshRoomTop(true);
+    // 5.8.2: وأمر أُرسل إلى جهاز آخر ولم يبدأ بعد ← كل دقيقة (فيظهر «لم تبدأ» بلا رسالة جديدة)
+    if (fresh.some((p) => p.taskId) || (room.remotePending && Date.now() - room.topAt > 60000)) refreshRoomTop(true);
+  }
+
+  /** 5.8.2: هل في الغرفة أمر تشغيل ينتظر جهازاً آخر؟ */
+  function noteRemotePending(d) {
+    room.topAt = Date.now();
+    room.remotePending = (d.tasks || []).some((t) => !t.here && t.sentRunAt && t.sentRunAt === t.updatedAt && (t.status === 'ready' || t.status === 'stopped'));
   }
 
   /** بعد رد المساعد في الغرفة: سؤال القائد وجوابه كُتبا في الغرفة على الخادم، فيُعلَّمان مقروءين */
@@ -1861,6 +1869,7 @@
     try {
       const d = await api('/api/room?projectId=' + encodeURIComponent(room.projectId));
       if (roomView()) roomView().render(d);
+      noteRemotePending(d);
     } catch (e) {
       /* تحديث تجميلي */
     }

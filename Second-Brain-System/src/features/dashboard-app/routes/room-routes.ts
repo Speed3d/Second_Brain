@@ -39,7 +39,7 @@ import { cancelTask, createTask, DirtyRepoError, engineLabelAr, listTasks, roles
 import { continueHere, decideStep, isTaskRunning, mergeTask, recoverStaleTasks, startTask, stopTask, stripVerdictJson, type RunContext } from '../../workflow/task-runner.ts';
 import { ROLE_LABELS_AR } from '../../workflow/runners.ts';
 import { commitDiff } from '../../workflow/git-ops.ts';
-import { buildRunContext, requestRemoteRun } from '../../workflow/remote-run.ts';
+import { buildRunContext, lateRunNoteAr, requestRemoteRun } from '../../workflow/remote-run.ts';
 import { readDeviceStatuses } from '../../devices/device-status.ts';
 import { ONLINE_WINDOW_MS } from '../../devices/device-center.ts';
 import { deviceStatusKeyFor } from '../../sync/sync-service.ts';
@@ -54,6 +54,8 @@ function thisDevice(): { id: string; name: string } {
 function taskView(t: TaskRecord) {
   return {
     ...t,
+    // 5.8.2: أمر لم يصل جهاز التنفيذ في وقته
+    statusNoteAr: lateRunNoteAr(t) || t.statusNoteAr,
     statusAr: TASK_STATUS_LABELS_AR[t.status],
     rolesAr: rolesLineAr(t.roles),
     running: isTaskRunning(t.id),

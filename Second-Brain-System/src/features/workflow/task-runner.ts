@@ -605,25 +605,28 @@ export async function stopTask(ctx: RunContext, id: string): Promise<TaskRecord 
 
 /**
  * Hint بالعربي: المهام «العاملة» على هذا الجهاز بلا محرّك عامل (أُعيد تشغيل البرنامج أو أُطفئ الجهاز): تصير «متوقفة» (القرار 15).
+ *               5.8.2: projectId = null لكل المشاريع (بعد بدء الخادم)، ومعها «أين وصلنا» ورسالة في الغرفة فتعلم الأجهزة الأخرى.
  */
-export function recoverStaleTasks(ctx: Pick<RunContext, 'bk' | 'dir' | 'device' | 'now'>, projectId: string): number {
+export function recoverStaleTasks(ctx: Pick<RunContext, 'bk' | 'dir' | 'device' | 'now'>, projectId: string | null): number {
   const dir = ctx.dir ?? resolveBridgeDir();
   let n = 0;
   for (const t of readBridge(ctx.bk, dir).tasks.values()) {
-    if (t.projectId !== projectId || t.status !== 'running' || t.runDevice.id !== ctx.device.id || running.has(t.id)) continue;
+    if ((projectId !== null && t.projectId !== projectId) || t.status !== 'running' || t.runDevice.id !== ctx.device.id || running.has(t.id)) continue;
     const at = (ctx.now?.() ?? new Date()).toISOString();
-    writeBridgeRecord(
-      ctx.bk,
-      'task',
-      {
-        ...t,
-        status: 'stopped',
-        statusNoteAr: '⏸️ انقطعت: أُعيد تشغيل البرنامج أو أُطفئ الجهاز. «▶️ أكمل» يعيد الخطوة.',
-        steps: t.steps.map((s) => (s.status === 'running' ? { ...s, status: 'stopped', errorAr: 'انقطعت', endedAt: at } : s)),
-        updatedAt: at,
-      },
-      dir
-    );
+    const noteAr = `⏸️ انقطعت: أُعيد تشغيل البرنامج على «${ctx.device.name}» أو أُطفئ الجهاز. «▶️ أكمل» (أو «📡 شغّل» من جهاز آخر) يعيد الخطوة.`;
+    const stopped: TaskRecord = {
+      ...t,
+      status: 'stopped',
+      statusNoteAr: noteAr,
+      steps: t.steps.map((s) => (s.status === 'running' ? { ...s, status: 'stopped', errorAr: 'انقطعت', endedAt: at } : s)),
+      updatedAt: at,
+    };
+    writeBridgeRecord(ctx.bk, 'task', { ...stopped, handoff: buildHandoff(stopped, null, ctx.device.name, at) }, dir);
+    try {
+      postToRoom(ctx.bk, { projectId: t.projectId, from: 'assistant', device: ctx.device.name, body: `«${t.title}»: ${noteAr}`, taskId: t.id }, dir, new Date(at));
+    } catch {
+      // الغرفة إعلامية
+    }
     n += 1;
   }
   return n;
