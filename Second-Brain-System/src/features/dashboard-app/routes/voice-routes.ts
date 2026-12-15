@@ -4,13 +4,16 @@
  * القسم: Features -> Dashboard App -> Routes (مسارات النطق العربي المحلي)
  * Hint بالعربي: حالة محرك النطق العربي على هذا الجهاز، وتوليد ملف WAV لجملة واحدة.
  *               الصوت يُولَّد محلياً بالكامل، ولا يُرسل النص لأي خدمة خارجية.
+ *               6.0.0: تشغيل مستمع «سندوسة» وإيقافه، وأحداثه (SSE). للقائد وحده، وتنقطع الأحداث عند قفل الخزنة.
  *               وتنزيل الصوت العربي المدمج (Piper) بضغطة زر من القائد، من المصادر الرسمية فقط.
  * ============================================================================
  */
 
 import { installArabicVoice } from '../../../tools/install-arabic-voice.ts';
+import { getListenStatus, setListenEnabled, watchListen, type ListenStatus } from '../../voice/listen-engine.ts';
 import { detectTtsEngine, MAX_TTS_CHARS, resetTtsCache, resolveVendorDir, synthesizeSpeech } from '../../voice/tts-service.ts';
 import { HttpError, readString, sendJson, type RouteDefinition } from '../http-utils.ts';
+import { onVaultChange } from '../session-manager.ts';
 
 /** يمنع تشغيل تنزيلين في الوقت نفسه */
 let installing = false;
@@ -43,6 +46,42 @@ export function getVoiceRoutes(): RouteDefinition[] {
           resetTtsCache();
         }
         sendJson(res, 200, { ok: true, status: await detectTtsEngine(), messageAr });
+      },
+    },
+    {
+      method: 'POST',
+      path: '/api/voice/listen',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ res, body }) => {
+        if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'حدّد تشغيل الاستماع أو إيقافه.');
+        try {
+          sendJson(res, 200, setListenEnabled(body.enabled));
+        } catch (err) {
+          throw new HttpError(409, err instanceof Error ? err.message : 'تعذر تغيير الاستماع.');
+        }
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/voice/events',
+      requiresSession: true,
+      commanderOnly: true,
+      handler: ({ req, res }) => {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
+        const push = (s: ListenStatus) => res.write(`data: ${JSON.stringify(s)}\n\n`);
+        push(getListenStatus());
+        const unwatch = watchListen(push);
+        const beat = setInterval(() => res.write(': \n\n'), 25000).unref();
+        const stop = () => {
+          unwatch();
+          offVault();
+          clearInterval(beat);
+          res.end();
+        };
+        // أي تغيّر في الخزنة ينهي الاتصال: من يفتحها بعده يتصل بجلسته هو
+        const offVault = onVaultChange(stop);
+        req.on('close', stop);
       },
     },
     {

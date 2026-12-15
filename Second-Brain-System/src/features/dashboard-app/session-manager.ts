@@ -49,6 +49,28 @@ export function hasSettingsAuth(session: VaultSession | null): boolean {
 }
 
 let activeSession: VaultSession | null = null;
+
+/** 6.0.0: من يهمه فتح الخزنة وقفلها لحظتهما (المستمع: القفل يغلق الميكروفون) */
+type VaultChangeListener = (unlockedBy: UnlockedVault['unlockedBy'] | null) => void;
+const vaultChangeListeners = new Set<VaultChangeListener>();
+
+/**
+ * Hint بالعربي: دالة الاشتراك في فتح الخزنة (بمن فتحها) وقفلها (null). تُرجع دالة إلغاء الاشتراك.
+ */
+export function onVaultChange(fn: VaultChangeListener): () => void {
+  vaultChangeListeners.add(fn);
+  return () => vaultChangeListeners.delete(fn);
+}
+
+function notifyVaultChange(unlockedBy: UnlockedVault['unlockedBy'] | null): void {
+  for (const fn of vaultChangeListeners) {
+    try {
+      fn(unlockedBy);
+    } catch (err) {
+      logSystemInfo('SessionManager', `تعذّر إبلاغ ميزة بتغيّر الخزنة: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+}
 let failedUnlockAttempts = 0;
 let lockedUntil = 0;
 
@@ -90,6 +112,7 @@ export function openVaultSession(vault: UnlockedVault): string {
       logSystemInfo('Knowledge', `تعذّر تجهيز المعرفة الآن: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  notifyVaultChange(vault.unlockedBy);
   return token;
 }
 
@@ -140,6 +163,7 @@ export function closeVaultSession(): void {
   if (activeSession) {
     wipeUnlockedVault(activeSession.vault);
     activeSession = null;
+    notifyVaultChange(null);
   }
 }
 

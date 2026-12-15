@@ -76,6 +76,7 @@ import { runSyncAfterJoinTests } from './61-sync-after-join.test.ts';
 import { runHandoffContinuityTests } from './62-handoff-continuity.test.ts';
 import { runRemoteRunTests } from './63-remote-run.test.ts';
 import { runListenLabTests } from './64-listen-lab.test.ts';
+import { runListenerTests } from './65-listener.test.ts';
 import { setupIsolatedTestEnvironment } from './test-environment.ts';
 
 /**
@@ -406,6 +407,11 @@ export async function executeAllSystemTests(): Promise<void> {
       name: '64. اختبارات أدوات السماع لـ«سندس» (التنزيل بالبصمة، وكشف الاسم، وحماية صفحة القياس)',
       file: 'tests/64-listen-lab.test.ts',
       runner: runListenLabTests,
+    },
+    {
+      name: '65. اختبارات مستمع «سندوسة» (مطفأ حتى يُشغَّل، والأحداث، والقفل يغلق الميكروفون، والحوار)',
+      file: 'tests/65-listener.test.ts',
+      runner: runListenerTests,
     },
   ];
 

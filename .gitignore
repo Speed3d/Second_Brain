@@ -46,6 +46,7 @@ id_rsa*
 
 # ملفات النظام والمحررات
 node_modules/
+__pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store

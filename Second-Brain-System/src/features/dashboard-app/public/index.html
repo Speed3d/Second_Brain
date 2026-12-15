@@ -21,6 +21,7 @@
   <script src="/assets/reports-view.js" defer></script>
   <script src="/assets/devices-view.js" defer></script>
   <script src="/assets/room-view.js" defer></script>
+  <script src="/assets/listen-view.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -61,6 +62,15 @@
         <p class="small muted" id="inboxQuickNote">البرنامج يقترح مكانها، وأنت تعتمد من صفحة الوارد.</p>
       </div>
     </div>
+
+    <!-- 6.0.0 (docs/12 القسم 6.2): هل الميكروفون مفتوح، وتشغيل الاستماع وإيقافه، وآخر طلب سُمع -->
+    <div class="sync-pop-wrap listen-pop-wrap" data-commander-only>
+      <button type="button" class="sync-btn" id="listenBtn" data-action="listen-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="listenPopover">🔇 سندوسة</button>
+      <div class="sync-popover" id="listenPopover" role="dialog" aria-label="الاستماع" hidden></div>
+    </div>
+
+    <!-- ISS-085: النافذة بلا دخول، والخزنة مفتوحة في الخلفية والمستمع يعمل: يُقال ويُغلق من هنا -->
+    <button type="button" class="sync-btn is-warn" id="micOpenBtn" data-action="close-mic" title="الخزنة ما زالت مفتوحة في الخلفية. يقفلها هذا الزر ويغلق الميكروفون." hidden>🎙️ سندوسة تستمع: اقفل الخزنة وأغلق الميكروفون</button>
 
     <!-- 4.6.0 (docs/12 القسم 4.1): جرس التنبيهات بشارة غير المقروء، ونافذة بآخرها -->
     <div class="sync-pop-wrap alerts-pop-wrap" data-commander-only>

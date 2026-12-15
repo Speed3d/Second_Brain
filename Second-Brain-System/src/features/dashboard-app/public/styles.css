@@ -476,6 +476,7 @@ details.advanced-ai > .form-grid { margin-top: .6rem; }
 .sync-popover { position: absolute; top: calc(100% + 8px); inset-inline-end: 0; z-index: 40; width: min(360px, 92vw); background: var(--bg, #0b1220); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 12px 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
 .sync-pop-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .sync-popover h3 { margin: 10px 0 4px; }
+.listen-heard { margin: 8px 0; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
 .sync-devices li { padding: 2px 0; }
 .decisions-card { margin-bottom: 14px; }
 .decisions-list { display: flex; flex-wrap: wrap; gap: 8px; }

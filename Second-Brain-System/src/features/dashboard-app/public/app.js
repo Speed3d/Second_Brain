@@ -2186,6 +2186,27 @@
     }
   }
 
+  // ===================== 6.0.0: الاستماع لكلمة النداء =====================
+  let listenUi = null;
+  function listenView() {
+    if (!listenUi && window.SBListenView) {
+      listenUi = window.SBListenView.create({
+        el: el,
+        api: api,
+        button: button,
+        busy: busy,
+        onOpen: () => (toggleSyncPopover(false), toggleInboxPopover(false), toggleAlertsPopover(false)),
+        useText: (text) => {
+          setView('command');
+          const input = $('#chatInput');
+          input.value = text;
+          input.focus();
+        },
+      });
+    }
+    return listenUi;
+  }
+
   function toggleInboxPopover(open) {
     const pop = $('#inboxPopover');
     const show = open === undefined ? pop.hidden : open;
@@ -2827,6 +2848,8 @@
         ? v.unlockedBy === 'commander' ? '🔓 الخزنة مفتوحة — ' + v.secretsCount + ' عنصر.' : v.vaultFormat === 3 ? '👪 الخزنة العائلية مفتوحة — ' + v.secretsCount + ' عنصر.' : '🔓 الخزنة مفتوحة — ' + v.secretsCount + ' عنصر.'
         : '🔒 الخزنة مقفلة.';
     updateAutoLockBadge();
+    if (listenView()) listenView().connect(isCommander());
+    $('#micOpenBtn').hidden = !v.micOpen || isCommander();
   }
 
   /**
@@ -4267,6 +4290,13 @@
     'panel-tab': (b) => showPanelTab(b.dataset.group, b.dataset.tab),
     'sync-popover': () => toggleSyncPopover(),
     'inbox-popover': () => toggleInboxPopover(),
+    'close-mic': (b) =>
+      busy(b, async () => {
+        await api('/api/vault/lock', {});
+        await refreshVault();
+        toast('🔒 قُفلت الخزنة وأُغلق الميكروفون.', 'ok');
+      }),
+    'listen-popover': () => listenView() && listenView().toggle(),
     'alerts-popover': () => toggleAlertsPopover(),
     'reports-open': () => setView('reports'),
     'report-now': (b) => busy(b, async () => {
@@ -4484,8 +4514,13 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('#syncPopover').hidden) toggleSyncPopover(false);
+      if (e.key === 'Escape' && !$('#listenPopover').hidden) listenView().toggle(false);
       if (e.key === 'Escape' && !$('#inboxPopover').hidden) toggleInboxPopover(false);
       if (e.key === 'Escape' && !$('#alertsPopover').hidden) toggleAlertsPopover(false);
+    });
+    // 6.0.0: ونافذة الاستماع كذلك
+    document.addEventListener('click', (e) => {
+      if (!$('#listenPopover').hidden && !e.target.closest('.listen-pop-wrap')) listenView().toggle(false);
     });
     // 4.6.0: نافذة الجرس تُغلق بالضغط خارجها
     document.addEventListener('click', (e) => {

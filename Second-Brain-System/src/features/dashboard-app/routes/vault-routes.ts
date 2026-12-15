@@ -31,6 +31,7 @@ import { appendFamilyLog, isPortalCategory, resealFamilyLog } from '../../family
 import { removeAllLocalPasskeys } from '../../auth/passkey-store.ts';
 import { isTwoFactorItem } from '../../auth/two-factor.ts';
 import { enforceSecondFactor } from './second-factor-gate.ts';
+import { isMicrophoneOpen } from '../../voice/listen-engine.ts';
 import { buildSessionCookie, HttpError, readString, sendJson, type RouteDefinition } from '../http-utils.ts';
 import {
   closeVaultSession,
@@ -99,6 +100,8 @@ export function getVaultRoutes(): RouteDefinition[] {
           secondsUntilAutoLock: session ? getSecondsUntilAutoLock(session) : null,
           // 3.0.0: صيغة الخزنة (2 قبل الترقية، 3 مع الخزنة العائلية) وعدد أسرار العائلة
           ...describeFamilyVault(session?.vault ?? null),
+          // 6.0.0 (ISS-085): يُقال ولو بلا جلسة
+          micOpen: isMicrophoneOpen(),
         });
       },
     },
